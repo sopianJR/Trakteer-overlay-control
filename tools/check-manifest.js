@@ -70,10 +70,16 @@ group('action UUIDs are unique', () => {
 
 // 5. the plugin dispatches on the LAST dot-segment of the UUID (see utils/plugin.js:
 //    `data.action?.split('.').pop()`), so that segment must match a plugin.<name>
+//    Per-widget buttons are registered in a loop over WIDGET_BUTTONS
+//    (`plugin[button.id] = …`), so their suffixes count once that loop is present.
 const entry = fs.readFileSync(path.join(PLUGIN_DIR, 'plugin', 'index.js'), 'utf8');
+const { WIDGET_BUTTONS, buttonActions } = require(path.join(PLUGIN_DIR, 'plugin', 'lib', 'endpoints'));
+const buttonIds = new Set(WIDGET_BUTTONS.map((b) => b.id));
+const registersButtons = /for\s*\(\s*const button of WIDGET_BUTTONS\s*\)[\s\S]*?plugin\[button\.id\]\s*=/.test(entry);
 group('every action UUID has a handler in plugin/index.js', () => {
     for (const uuid of uuids) {
         const handler = String(uuid).split('.').pop();
+        if (buttonIds.has(handler) && registersButtons) continue;
         if (!new RegExp(`plugin\\.${handler}\\s*=`).test(entry)) {
             fail(`plugin/index.js defines a handler for "${handler}"`);
         }
@@ -161,6 +167,34 @@ group('plugin sources parse', () => {
             fail(`source parses: ${file}`, err.message);
         }
     }
+});
+
+// 12. one manifest action per per-widget button, both ways, wired the same way: the
+//     widget PI page, the widget's icon in the action list (40px) and on the key (144px),
+//     and a default action the button actually offers.
+group('one manifest action per widget button', () => {
+    const prefix = `${folderId}.`;
+    const declared = new Map((manifest.Actions || [])
+        .filter((a) => typeof a.UUID === 'string' && buttonIds.has(a.UUID.slice(prefix.length)))
+        .map((a) => [a.UUID.slice(prefix.length), a]));
+    for (const button of WIDGET_BUTTONS) {
+        const action = declared.get(button.id);
+        if (!action) { fail(`manifest declares ${prefix}${button.id}`); continue; }
+        if (action.PropertyInspectorPath !== 'propertyInspector/widget/index.html') {
+            fail(`${button.id} uses the widget Property Inspector`, action.PropertyInspectorPath);
+        }
+        if (action.Icon !== `static/actions/${button.icon}.png`) {
+            fail(`${button.id} action-list icon is static/actions/${button.icon}.png`, action.Icon);
+        }
+        const image = action.States?.[0]?.Image;
+        if (image !== `static/icons/${button.icon}.png`) {
+            fail(`${button.id} key image is static/icons/${button.icon}.png`, image);
+        }
+        if (!buttonActions(button.id).some((a) => a.id === action.Settings?.action)) {
+            fail(`${button.id} default action is one the button offers`, action.Settings?.action);
+        }
+    }
+    return `${WIDGET_BUTTONS.length} buttons`;
 });
 
 report();

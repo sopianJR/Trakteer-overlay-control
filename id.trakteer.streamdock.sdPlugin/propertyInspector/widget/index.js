@@ -12,6 +12,12 @@ const $local = false, $back = false, $dom = {
 // singletons, so it cannot clash with a registry export.
 const $endpoints = window.TRAKTEER_ENDPOINTS;
 
+// This page serves two kinds of action:
+//   - a per-widget button (UUID id.trakteer.streamdock.<button id>): the widget is fixed
+//     by the button, so the Widget row is hidden and Action lists that button's actions;
+//   - the legacy "Widget control" (UUID suffix `widget`): pick a widget, then an action.
+// action.js sets `$action` to the UUID when the host connects, before any settings arrive.
+
 const FIELDS = [
     { id: 'widget', key: 'widget', default: 'alert-queue' },
     { id: 'action', key: 'action', default: 'play' },
@@ -23,37 +29,61 @@ const FIELDS = [
     { id: 'baseUrl', key: 'baseUrl', default: 'https://ws.trakteer.id' },
 ];
 
-// Widget list is fixed; the action list follows the selected widget.
+// Widget list is fixed; the action list follows the selected widget (or the button).
 fillSelect('widget', Object.entries($endpoints.WIDGETS).map(([id, w]) => ({ id, label: w.label })));
 fillIconSelect('icon', $endpoints.ICON_CHOICES);
 
-/** Repopulate the action select for the chosen widget and show only the extras it needs. */
+/** The per-widget button this page was opened for, or null for the legacy action. */
+function currentButton() {
+    const uuid = typeof $action === 'string' ? $action : '';
+    return $endpoints.findButton(uuid.split('.').pop());
+}
+
+/** Show the Widget row and section title that fit the action this page belongs to. */
+function applyMode(button) {
+    toggleRow('row-widget', !button);
+    const title = document.getElementById('section-title');
+    if (title) title.textContent = button ? button.label : 'Widget control';
+}
+
+/** Repopulate the action select and show only the extras the chosen action needs. */
 function refreshDependentUi(settings) {
-    const widgetId = document.getElementById('widget').value || settings.widget;
-    const widget = $endpoints.WIDGETS[widgetId];
-    if (!widget) return;
+    const button = currentButton();
+    let actions;
+    if (button) {
+        actions = $endpoints.buttonActions(button.id);
+    } else {
+        const widgetId = document.getElementById('widget').value || settings.widget;
+        const widget = $endpoints.WIDGETS[widgetId];
+        if (!widget) return;
+        actions = widget.actions;
+    }
 
     const actionSelect = document.getElementById('action');
     const wanted = settings.action || actionSelect.value;
-    const stillValid = widget.actions.some((a) => a.id === wanted);
-    fillSelect('action', widget.actions, stillValid ? wanted : widget.actions[0].id);
+    const stillValid = actions.some((a) => a.id === wanted);
+    fillSelect('action', actions, stillValid ? wanted : actions[0].id);
 
     // A widget change usually invalidates the stored action; persist the fallback
     // so the plugin never holds an action the selected widget does not have.
     if (!stillValid && typeof $settings !== 'undefined' && $settings) {
-        $settings.action = widget.actions[0].id;
+        $settings.action = actions[0].id;
     }
 
-    const descriptor = $endpoints.findAction(widgetId, actionSelect.value) || {};
+    const descriptor = actions.find((a) => a.id === actionSelect.value) || {};
     const needs = descriptor.needs || [];
     toggleRow('row-amount', needs.includes('amount'));
     toggleRow('row-kind', needs.includes('kind'));
 
     const hint = document.getElementById('endpoint-hint');
     if (hint) {
-        hint.textContent = descriptor.path
-            ? `${descriptor.method} ${descriptor.path.replace(':action', descriptor.id)}`
+        // The value actually sent: milestone "show" goes out as action=hide, for example.
+        const wire = descriptor.action === undefined ? descriptor.id : descriptor.action;
+        const path = descriptor.path ? descriptor.path.replace(':action', wire) : '';
+        const field = descriptor.path && !descriptor.path.includes(':action') && descriptor.actionField && wire
+            ? ` (${descriptor.actionField}=${wire})`
             : '';
+        hint.textContent = path ? `${descriptor.method} ${path}${field}` : '';
     }
 }
 
@@ -69,10 +99,16 @@ document.getElementById('action').addEventListener('change', () => {
 const $propEvent = {
     didReceiveSettings({ settings }) {
         const s = settings || {};
-        // Fill the widget select first so the action list is built for the right widget.
-        const widgetEl = document.getElementById('widget');
-        if (s.widget && $endpoints.WIDGETS[s.widget]) widgetEl.value = s.widget;
+        const button = currentButton();
+        applyMode(button);
+        if (!button) {
+            // Fill the widget select first so the action list is built for the right widget.
+            const widgetEl = document.getElementById('widget');
+            if (s.widget && $endpoints.WIDGETS[s.widget]) widgetEl.value = s.widget;
+        }
         refreshDependentUi(s);
+        // On a per-widget button the Widget row is hidden and never edited, so it is
+        // never written to settings either; filling it with its default is harmless.
         binding.apply(s);
         refreshDependentUi(s);
     },

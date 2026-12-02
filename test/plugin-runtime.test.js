@@ -482,3 +482,78 @@ test('the log never contains an icon image', async (t) => {
         assert.ok(!contents.includes('data:image/png;base64'), `an image data URI was logged in log/${file}`);
     }
 });
+
+// ── per-widget buttons ───────────────────────────────────────────────────────
+
+const { WIDGET_BUTTONS, buttonActions, resolveButtonIcon } = require('../id.trakteer.streamdock.sdPlugin/plugin/lib/endpoints');
+const buttonUuid = (id) => `id.trakteer.streamdock.${id}`;
+
+test('every per-widget button shows its icon and answers a key press', async (t) => {
+    const mock = await startMock();
+    const host = await startHost();
+    t.after(async () => { await host.stop(); await mock.stop(); });
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    for (const button of WIDGET_BUTTONS) {
+        const ctx = `ctx-button-${button.id}`;
+        const action = buttonActions(button.id)[0].id;
+        const settings = { baseUrl: mock.baseUrl, action, streamKey: KNOWN_KEY, amount: 5, kind: 'support', label: '' };
+
+        host.send(willAppear(buttonUuid(button.id), ctx, settings));
+        const image = await host.waitFor((f) => f.event === 'setImage' && f.context === ctx);
+        assert.equal(image.payload.image, iconUri(resolveButtonIcon(button.id, action)), `${button.id} icon`);
+
+        host.send(keyUp(buttonUuid(button.id), ctx, settings));
+        await host.waitFor((f) => (f.event === 'showOk' || f.event === 'showAlert') && f.context === ctx);
+        assert.ok(
+            host.frames.some((f) => f.event === 'showOk' && f.context === ctx),
+            `${button.id}/${action} should answer showOk`,
+        );
+    }
+});
+
+test('a per-widget button sends to its own widget whatever settings.widget says', async (t) => {
+    const mock = await startMock();
+    const host = await startHost();
+    t.after(async () => { await host.stop(); await mock.stop(); });
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    // Copied from a legacy key: `widget: 'goal'` must not redirect the Timer button.
+    const timer = { baseUrl: mock.baseUrl, widget: 'goal', action: 'add', streamKey: KNOWN_KEY, amount: 60, label: '' };
+    host.send(willAppear(buttonUuid('timer'), 'ctx-timer', timer));
+    await host.waitFor((f) => f.event === 'setTitle' && f.context === 'ctx-timer');
+    assert.equal(host.frames.find((f) => f.event === 'setTitle' && f.context === 'ctx-timer').payload.title,
+        'Add time\n(needs\namount)', 'the resting label comes from the timer action');
+    host.send(keyUp(buttonUuid('timer'), 'ctx-timer', timer));
+    await host.waitFor((f) => f.event === 'showOk' && f.context === 'ctx-timer');
+
+    const request = mock.received.find((r) => r.path === '/api/overlay/timer/control');
+    assert.ok(request, `no timer request; saw ${JSON.stringify(mock.received)}`);
+    assert.equal(request.query.action, 'add');
+    assert.equal(request.query.amount, '60');
+
+    // Soundboard spans two endpoints: the overlay action goes to the overlay route.
+    const soundboard = { baseUrl: mock.baseUrl, action: 'toggle_hide', streamKey: KNOWN_KEY, label: '' };
+    host.send(willAppear(buttonUuid('soundboard'), 'ctx-sb', soundboard));
+    host.send(keyUp(buttonUuid('soundboard'), 'ctx-sb', soundboard));
+    await host.waitFor((f) => f.event === 'showOk' && f.context === 'ctx-sb');
+    assert.ok(mock.received.some((r) => r.method === 'GET' && r.path === '/api/overlay/soundboard/control/toggle_hide'));
+});
+
+test('a per-widget button refuses an action it does not offer, without a request', async (t) => {
+    const mock = await startMock();
+    const host = await startHost();
+    t.after(async () => { await host.stop(); await mock.stop(); });
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    const settings = { baseUrl: mock.baseUrl, action: 'add', streamKey: KNOWN_KEY, amount: 60, label: '' };
+    host.send(willAppear(buttonUuid('goal'), 'ctx-goal-add', settings));
+    // An unknown action still gets the widget's icon rather than a blank key.
+    const image = await host.waitFor((f) => f.event === 'setImage' && f.context === 'ctx-goal-add');
+    assert.equal(image.payload.image, iconUri('Target'));
+
+    const before = mock.received.length;
+    host.send(keyUp(buttonUuid('goal'), 'ctx-goal-add', settings));
+    await host.waitFor((f) => f.event === 'showAlert' && f.context === 'ctx-goal-add');
+    assert.equal(mock.received.length, before, 'no HTTP request should have been made');
+});

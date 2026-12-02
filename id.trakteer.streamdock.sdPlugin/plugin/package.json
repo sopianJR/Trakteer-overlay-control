@@ -1,6 +1,6 @@
 {
   "name": "trakteer-streamdock-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Plugin process for the Trakteer StreamDock overlay control plugin",
   "main": "index.js",
