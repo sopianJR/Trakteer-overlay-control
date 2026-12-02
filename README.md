@@ -116,8 +116,16 @@ Ikon Phosphor berlisensi MIT; pemberitahuannya ada di `static/icons/LICENSE.txt`
 
 ## Cara uji tanpa perangkat
 
-Semua verifikasi di bawah berjalan di WSL/Linux, tanpa StreamDock dan tanpa
-menyentuh server produksi.
+Semua verifikasi di bawah berjalan di WSL/Linux maupun Windows (diuji dengan Node 22),
+tanpa StreamDock dan tanpa menyentuh server produksi.
+
+Pasang dependency dulu, di root repo dan di folder plugin. Test runtime menjalankan
+proses plugin asli, jadi butuh `ws` dan `log4js` di `plugin/node_modules`:
+
+```bash
+npm ci
+cd id.trakteer.streamdock.sdPlugin/plugin && npm ci && cd ../..
+```
 
 ```bash
 # cek paket: manifest, UUID vs handler, PI, ikon, syntax
@@ -132,7 +140,7 @@ node tools/check-property-inspectors.js
 # 112 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon) + integrasi (HTTP ke mock)
 #          + runtime (proses plugin nyata lewat fake host StreamDock)
 #          + Property Inspector (scope bersama, migrasi setting legacy)
-node --test test/
+node --test test/*.test.js
 
 # semuanya
 npm run verify
@@ -158,10 +166,14 @@ Untuk uji terhadap server nyata, ganti `Server` di Property Inspector ke
 `https://ws.trakteer.id` dan pakai stream key asli. Overlay harus terbuka di OBS,
 kalau tidak server menjawab `room_not_found`.
 
+## Sudah diuji di perangkat
+
+Plugin sudah dicoba di aplikasi Stream Dock dengan perangkat StreamDock fisik (Desember 2026)
+dan berjalan sesuai harapan. Test otomatis di repo ini tetap memakai fake host, bukan
+software vendor.
+
 ## Yang belum diverifikasi
 
-- Eksekusi di aplikasi Stream Dock Windows/macOS dan di perangkat fisik.
-  Semua verifikasi di repo ini memakai fake host, bukan software vendor.
 - Apakah versi Stream Dock AJAZZ 1.0/2.0 memenuhi `Software.MinimumVersion`
   `3.10.188.226` di manifest. Kalau plugin tidak muncul di perangkat Ajazz,
   turunkan nilai itu ke `2.9` dan uji ulang.

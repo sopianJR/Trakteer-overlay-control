@@ -245,7 +245,8 @@ function loadPropertyInspector(page, options = {}) {
         // runInContext, not runInNewContext: every script must share one global
         // lexical scope, exactly like classic scripts in a document.
         vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
-        loaded.push(path.relative(PLUGIN_DIR, file));
+        // Forward slashes on every OS, so callers can match "plugin/lib/endpoints.js" on Windows too.
+        loaded.push(path.relative(PLUGIN_DIR, file).split(path.sep).join('/'));
     }
 
     for (const extra of options.extraScripts || []) {

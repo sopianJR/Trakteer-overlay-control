@@ -5,7 +5,7 @@
   "description": "StreamDock plugin to control Trakteer stream overlay widgets",
   "license": "MIT",
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "check": "node tools/check-manifest.js",
     "check:pi": "node tools/check-property-inspectors.js",
     "mock": "node tools/mock-ws-server.js",
