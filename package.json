@@ -1,6 +1,6 @@
 {
   "name": "trakteer-streamdock",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "StreamDock plugin to control Trakteer stream overlay widgets",
   "license": "MIT",
@@ -10,6 +10,8 @@
     "check:pi": "node tools/check-property-inspectors.js",
     "mock": "node tools/mock-ws-server.js",
     "icons": "node tools/make-key-icons.js",
+    "pack": "node tools/pack.js",
+    "deploy": "npm run pack && node tools/deploy-local.js",
     "verify": "npm run check && npm run check:pi && npm test"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@
  * host before this module took over wrapping). We wrap ourselves and never pass
  * a row argument to the SDK.
  *
- * Run: node --test test/
+ * Run: npm test
  */
 
 'use strict';

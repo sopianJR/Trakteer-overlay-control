@@ -157,6 +157,8 @@ group('plugin sources parse', () => {
         'plugin/lib/trakteer-api.js',
         'plugin/lib/feedback.js',
         'plugin/lib/icons.js',
+        'plugin/lib/press-guard.js',
+        'plugin/lib/log-retention.js',
     ];
     for (const file of sources) {
         const full = path.join(PLUGIN_DIR, file);
@@ -195,6 +197,20 @@ group('one manifest action per widget button', () => {
         }
     }
     return `${WIDGET_BUTTONS.length} buttons`;
+});
+
+// 13. one version everywhere: the manifest is what Stream Dock shows, the package files
+//     are what the lockfiles and `npm run pack` carry.
+group('manifest and package versions agree', () => {
+    const versions = {
+        'manifest.json Version': manifest.Version,
+        'package.json': JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
+        'plugin/package.json': JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'plugin', 'package.json'), 'utf8')).version,
+    };
+    if (new Set(Object.values(versions)).size !== 1) {
+        fail('manifest and package versions agree', Object.entries(versions).map(([k, v]) => `${k}=${v}`).join(', '));
+    }
+    return `version ${manifest.Version}`;
 });
 
 report();

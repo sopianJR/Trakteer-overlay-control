@@ -425,7 +425,7 @@
   "Description": "Control Trakteer stream overlay widgets from a StreamDock macropad.",
   "Category": "Trakteer",
   "CategoryIcon": "static/icon-plugin.png",
-  "Version": "0.2.0",
+  "Version": "0.2.1",
   "URL": "https://trakteer.id",
   "OS": [
     {

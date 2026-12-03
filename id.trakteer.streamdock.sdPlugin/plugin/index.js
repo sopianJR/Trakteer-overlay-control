@@ -10,11 +10,13 @@
  * All request building lives in lib/; this file only wires StreamDock events to it.
  * Each key also shows a Phosphor icon (lib/endpoints.js picks the name, lib/icons.js
  * supplies the PNG), set when the key appears and when its icon setting changes.
- * Credentials are read from each action's own settings and never written to disk
- * by this plugin.
+ * A key sends one request at a time (lib/press-guard.js). Credentials are read from
+ * each action's own settings and never written to disk by this plugin.
  */
 
 'use strict';
+
+const path = require('node:path');
 
 const { Plugins, Actions, log } = require('./utils/plugin');
 const { DEFAULT_BASE_URL, buildBroadcastRequest, buildWidgetRequest, buildTestAlertRequest, sendRequest, redactUrl } = require('./lib/trakteer-api');
@@ -24,17 +26,25 @@ const {
 } = require('./lib/endpoints');
 const { iconDataUri } = require('./lib/icons');
 const { reportResult, clearTimer, setTitle } = require('./lib/feedback');
+const { createPressGuard } = require('./lib/press-guard');
+const { pruneLogs } = require('./lib/log-retention');
+
+// The SDK logs to ./log relative to the working directory; drop the old days once.
+const prunedLogs = pruneLogs(path.resolve('log'));
+if (prunedLogs.length) log.info('logs-pruned', { count: prunedLogs.length });
 
 const plugin = new Plugins('trakteer');
 
-/** Resting label for a button: the user's own title wins, else the action id. */
+/** Resting label for a button: the user's own title wins, else the fallback. */
 function restingLabel(settings, fallback) {
-    const custom = (settings && settings.label) || '';
-    return custom || fallback || '';
+    return (settings && settings.label) || fallback || '';
 }
 
 /** Icon last sent to each key, so editing a label in the Property Inspector does not resend the image. */
 const shownIcon = new Map();
+
+/** Keys with a request in flight or cooling down. */
+const guard = createPressGuard();
 
 /**
  * Put an icon on a key.
@@ -54,64 +64,93 @@ function applyIcon(context, name, force) {
     plugin.setImage(context, uri);
 }
 
-/** Shared press handler: build → send → report. */
+/** Shared press handler: claim the key → build → send → report → cool down. */
 async function press({ context, settings, build, label }) {
-    const built = build();
-    if (!built.ok) {
-        log.error('build-failed', { error: built.error });
-        reportResult(plugin, context, { ok: false, error: built.error }, label);
+    if (!guard.tryAcquire(context)) {
+        log.info('press-ignored', { reason: 'busy' });
         return;
     }
+    try {
+        const built = build();
+        if (!built.ok) {
+            log.error('build-failed', { error: built.error });
+            reportResult(plugin, context, { ok: false, error: built.error }, label);
+            return;
+        }
 
-    const result = await sendRequest(built.request, {
-        timeoutMs: Number(settings.timeoutMs) || undefined,
+        const result = await sendRequest(built.request, {
+            timeoutMs: Number(settings.timeoutMs) || undefined,
+        });
+
+        // Log the verdict, never the credentials: redactUrl strips the token/stream_key
+        // values that per-widget endpoints carry in the query string.
+        log.info('control-request', {
+            method: built.request.method,
+            path: redactUrl(built.request.url),
+            status: result.status,
+            ok: result.ok,
+            error: result.error,
+        });
+
+        reportResult(plugin, context, result, label);
+    } finally {
+        guard.release(context);
+    }
+}
+
+/**
+ * Build a StreamDock action. Every action shares these handlers; they differ only in
+ * what a key's settings mean.
+ *
+ * @param {object} defaults the action's default settings
+ * @param {(settings: object) => { label: string, icon: string|null }} describe
+ *        the key's resting label and icon, plus anything `build` needs (computed once per event)
+ * @param {(settings: object, view: object) => object} build the request, from one of
+ *        lib/trakteer-api.js's builders
+ */
+function makeAction(defaults, describe, build) {
+    const action = new Actions({
+        default: defaults,
+        _willAppear({ context }) {
+            show(context, true);
+        },
+        _didReceiveSettings({ context }) {
+            show(context, false);
+        },
+        _willDisappear({ context }) {
+            clearTimer(context);
+            shownIcon.delete(context);
+            guard.forget(context);
+        },
+        keyUp({ context }) {
+            const settings = action.data[context] || {};
+            const view = describe(settings);
+            press({ context, settings, label: view.label, build: () => build(settings, view) });
+        },
     });
 
-    // Log the verdict, never the credentials: redactUrl strips the token/stream_key
-    // values that per-widget endpoints carry in the query string.
-    log.info('control-request', {
-        method: built.request.method,
-        path: redactUrl(built.request.url),
-        status: result.status,
-        ok: result.ok,
-        error: result.error,
-    });
+    function show(context, force) {
+        const view = describe(action.data[context] || {});
+        setTitle(plugin, context, view.label);
+        applyIcon(context, view.icon, force);
+    }
 
-    reportResult(plugin, context, result, label);
+    return action;
 }
 
 // ── Action: generic broadcast ────────────────────────────────────────────────
-plugin.generic = new Actions({
-    default: { baseUrl: DEFAULT_BASE_URL, action: 'next', tokenId: '', label: '', icon: '' },
-    _willAppear({ context }) {
-        const settings = plugin.generic.data[context] || {};
-        setTitle(plugin, context, restingLabel(settings, settings.action));
-        applyIcon(context, resolveBroadcastIcon(settings.action, settings.icon), true);
-    },
-    _didReceiveSettings({ context }) {
-        const settings = plugin.generic.data[context] || {};
-        setTitle(plugin, context, restingLabel(settings, settings.action));
-        applyIcon(context, resolveBroadcastIcon(settings.action, settings.icon), false);
-    },
-    _willDisappear({ context }) {
-        clearTimer(context);
-        shownIcon.delete(context);
-    },
-    keyUp({ context }) {
-        const settings = plugin.generic.data[context] || {};
-        const label = restingLabel(settings, settings.action);
-        press({
-            context,
-            settings,
-            label,
-            build: () => buildBroadcastRequest({
-                baseUrl: settings.baseUrl,
-                action: settings.action,
-                tokenId: settings.tokenId,
-            }),
-        });
-    },
-});
+plugin.generic = makeAction(
+    { baseUrl: DEFAULT_BASE_URL, action: 'next', tokenId: '', label: '', icon: '' },
+    (settings) => ({
+        label: restingLabel(settings, settings.action),
+        icon: resolveBroadcastIcon(settings.action, settings.icon),
+    }),
+    (settings) => buildBroadcastRequest({
+        baseUrl: settings.baseUrl,
+        action: settings.action,
+        tokenId: settings.tokenId,
+    }),
+);
 
 // ── Action: test alert ───────────────────────────────────────────────────────
 // GET /api/overlay/alert-queue/test/:mediaType?token=<stream key> — the route the
@@ -119,87 +158,22 @@ plugin.generic = new Actions({
 // 200 but published a `newtip` type no overlay build handles, so nothing appeared
 // in OBS. `streamKey` is preferred; `tokenId` is still read so buttons configured
 // before this change keep working without being reconfigured.
-plugin.testalert = new Actions({
-    default: { baseUrl: DEFAULT_BASE_URL, media: 'notification', quantity: 1, streamKey: '', widgetType: 'alert-box', label: 'Test', icon: '' },
-    _willAppear({ context }) {
-        const settings = plugin.testalert.data[context] || {};
-        setTitle(plugin, context, restingLabel(settings, 'Test'));
-        applyIcon(context, resolveTestAlertIcon(settings.media, settings.icon), true);
-    },
-    _didReceiveSettings({ context }) {
-        const settings = plugin.testalert.data[context] || {};
-        setTitle(plugin, context, restingLabel(settings, 'Test'));
-        applyIcon(context, resolveTestAlertIcon(settings.media, settings.icon), false);
-    },
-    _willDisappear({ context }) {
-        clearTimer(context);
-        shownIcon.delete(context);
-    },
-    keyUp({ context }) {
-        const settings = plugin.testalert.data[context] || {};
-        const label = restingLabel(settings, 'Test');
-        const quantity = Math.max(1, parseInt(settings.quantity, 10) || 1);
-        press({
-            context,
-            settings,
-            label,
-            build: () => buildTestAlertRequest({
-                baseUrl: settings.baseUrl,
-                media: settings.media,
-                streamKey: settings.streamKey || settings.tokenId,
-                quantity,
-                widgetType: settings.widgetType,
-            }),
-        });
-    },
-});
+plugin.testalert = makeAction(
+    { baseUrl: DEFAULT_BASE_URL, media: 'notification', quantity: 1, streamKey: '', widgetType: 'alert-box', label: 'Test', icon: '' },
+    (settings) => ({
+        label: restingLabel(settings, 'Test'),
+        icon: resolveTestAlertIcon(settings.media, settings.icon),
+    }),
+    (settings) => buildTestAlertRequest({
+        baseUrl: settings.baseUrl,
+        media: settings.media,
+        streamKey: settings.streamKey || settings.tokenId,
+        quantity: Math.max(1, parseInt(settings.quantity, 10) || 1),
+        widgetType: settings.widgetType,
+    }),
+);
 
 // ── Actions: per-widget control ──────────────────────────────────────────────
-
-/**
- * Build a widget-control action. The legacy button and every per-widget button share
- * these handlers; they differ only in how a key's settings map to a registry widget.
- *
- * @param {object} defaults the action's default settings
- * @param {(settings: object) => { widget: string|null, icon: string|null }} resolve
- *        widget the request goes to (null when the action is unknown) and the key icon
- */
-function makeWidgetAction(defaults, resolve) {
-    const action = new Actions({
-        default: defaults,
-        _willAppear({ context }) {
-            const settings = action.data[context] || {};
-            setTitle(plugin, context, widgetLabel(resolve(settings).widget, settings));
-            applyIcon(context, resolve(settings).icon, true);
-        },
-        _didReceiveSettings({ context }) {
-            const settings = action.data[context] || {};
-            setTitle(plugin, context, widgetLabel(resolve(settings).widget, settings));
-            applyIcon(context, resolve(settings).icon, false);
-        },
-        _willDisappear({ context }) {
-            clearTimer(context);
-            shownIcon.delete(context);
-        },
-        keyUp({ context }) {
-            const settings = action.data[context] || {};
-            const { widget } = resolve(settings);
-            press({
-                context,
-                settings,
-                label: widgetLabel(widget, settings),
-                build: () => buildWidgetRequest({
-                    baseUrl: settings.baseUrl,
-                    widget,
-                    action: settings.action,
-                    streamKey: settings.streamKey,
-                    values: { amount: settings.amount, kind: settings.kind },
-                }),
-            });
-        },
-    });
-    return action;
-}
 
 /** Prefer the user's label, else the registry label, else the raw action id. */
 function widgetLabel(widget, settings) {
@@ -208,29 +182,47 @@ function widgetLabel(widget, settings) {
     return (descriptor && descriptor.label) || settings.action || '';
 }
 
+/** Request for a widget action; `view.widget` is null when the action is unknown. */
+function buildWidget(settings, view) {
+    return buildWidgetRequest({
+        baseUrl: settings.baseUrl,
+        widget: view.widget,
+        action: settings.action,
+        streamKey: settings.streamKey,
+        values: { amount: settings.amount, kind: settings.kind },
+    });
+}
+
+const WIDGET_DEFAULTS = { baseUrl: DEFAULT_BASE_URL, streamKey: '', amount: '', kind: '', label: '', icon: '' };
+
 // Legacy "Widget control": one button, the widget picked in the Property Inspector.
 // Kept so keys configured before the per-widget buttons existed keep working.
-plugin.widget = makeWidgetAction(
-    { baseUrl: DEFAULT_BASE_URL, widget: 'alert-queue', action: 'play', streamKey: '', amount: '', kind: '', label: '', icon: '' },
+plugin.widget = makeAction(
+    { ...WIDGET_DEFAULTS, widget: 'alert-queue', action: 'play' },
     (settings) => ({
         widget: settings.widget,
+        label: widgetLabel(settings.widget, settings),
         icon: resolveWidgetIcon(settings.widget, settings.action, settings.icon),
     }),
+    buildWidget,
 );
 
 // One button per widget (UUID id.trakteer.streamdock.<button.id>). The widget comes from
 // the button, never from settings.widget, so a stale value there cannot redirect a key.
 for (const button of WIDGET_BUTTONS) {
-    plugin[button.id] = makeWidgetAction(
-        { baseUrl: DEFAULT_BASE_URL, action: buttonActions(button.id)[0].id, streamKey: '', amount: '', kind: '', label: '', icon: '' },
+    plugin[button.id] = makeAction(
+        { ...WIDGET_DEFAULTS, action: buttonActions(button.id)[0].id },
         (settings) => {
             const hit = findButtonAction(button.id, settings.action);
+            // An action this button does not offer: no widget, so the build fails early.
+            const widget = hit ? hit.widget : null;
             return {
-                // An action this button does not offer: no widget, so the build fails early.
-                widget: hit ? hit.widget : null,
+                widget,
+                label: widgetLabel(widget, settings),
                 icon: resolveButtonIcon(button.id, settings.action, settings.icon),
             };
         },
+        buildWidget,
     );
 }
 
