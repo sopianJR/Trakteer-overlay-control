@@ -1,10 +1,11 @@
 /**
  * Trakteer StreamDock plugin — entry point.
  *
- * Three actions:
+ * Actions:
  *   generic   — POST /api/controls/:action with token_id (play/pause/next/censor…)
  *   testalert — GET /api/overlay/alert-queue/test/:mediaType with a stream key
- *   widget    — the per-widget control endpoints (stream_key based)
+ *   <button>  — one per widget (WIDGET_BUTTONS in lib/endpoints.js): timer, goal, …
+ *   widget    — legacy: every per-widget endpoint behind one button (stream_key based)
  *
  * All request building lives in lib/; this file only wires StreamDock events to it.
  * Each key also shows a Phosphor icon (lib/endpoints.js picks the name, lib/icons.js
@@ -17,7 +18,10 @@
 
 const { Plugins, Actions, log } = require('./utils/plugin');
 const { DEFAULT_BASE_URL, buildBroadcastRequest, buildWidgetRequest, buildTestAlertRequest, sendRequest, redactUrl } = require('./lib/trakteer-api');
-const { findAction, resolveWidgetIcon, resolveBroadcastIcon, resolveTestAlertIcon } = require('./lib/endpoints');
+const {
+    findAction, WIDGET_BUTTONS, buttonActions, findButtonAction,
+    resolveWidgetIcon, resolveButtonIcon, resolveBroadcastIcon, resolveTestAlertIcon,
+} = require('./lib/endpoints');
 const { iconDataUri } = require('./lib/icons');
 const { reportResult, clearTimer, setTitle } = require('./lib/feedback');
 
@@ -150,46 +154,84 @@ plugin.testalert = new Actions({
     },
 });
 
-// ── Action: per-widget control ───────────────────────────────────────────────
-plugin.widget = new Actions({
-    default: { baseUrl: DEFAULT_BASE_URL, widget: 'alert-queue', action: 'play', streamKey: '', amount: '', kind: '', label: '', icon: '' },
-    _willAppear({ context }) {
-        const settings = plugin.widget.data[context] || {};
-        setTitle(plugin, context, widgetLabel(settings));
-        applyIcon(context, resolveWidgetIcon(settings.widget, settings.action, settings.icon), true);
-    },
-    _didReceiveSettings({ context }) {
-        const settings = plugin.widget.data[context] || {};
-        setTitle(plugin, context, widgetLabel(settings));
-        applyIcon(context, resolveWidgetIcon(settings.widget, settings.action, settings.icon), false);
-    },
-    _willDisappear({ context }) {
-        clearTimer(context);
-        shownIcon.delete(context);
-    },
-    keyUp({ context }) {
-        const settings = plugin.widget.data[context] || {};
-        const label = widgetLabel(settings);
-        press({
-            context,
-            settings,
-            label,
-            build: () => buildWidgetRequest({
-                baseUrl: settings.baseUrl,
-                widget: settings.widget,
-                action: settings.action,
-                streamKey: settings.streamKey,
-                values: { amount: settings.amount, kind: settings.kind },
-            }),
-        });
-    },
-});
+// ── Actions: per-widget control ──────────────────────────────────────────────
+
+/**
+ * Build a widget-control action. The legacy button and every per-widget button share
+ * these handlers; they differ only in how a key's settings map to a registry widget.
+ *
+ * @param {object} defaults the action's default settings
+ * @param {(settings: object) => { widget: string|null, icon: string|null }} resolve
+ *        widget the request goes to (null when the action is unknown) and the key icon
+ */
+function makeWidgetAction(defaults, resolve) {
+    const action = new Actions({
+        default: defaults,
+        _willAppear({ context }) {
+            const settings = action.data[context] || {};
+            setTitle(plugin, context, widgetLabel(resolve(settings).widget, settings));
+            applyIcon(context, resolve(settings).icon, true);
+        },
+        _didReceiveSettings({ context }) {
+            const settings = action.data[context] || {};
+            setTitle(plugin, context, widgetLabel(resolve(settings).widget, settings));
+            applyIcon(context, resolve(settings).icon, false);
+        },
+        _willDisappear({ context }) {
+            clearTimer(context);
+            shownIcon.delete(context);
+        },
+        keyUp({ context }) {
+            const settings = action.data[context] || {};
+            const { widget } = resolve(settings);
+            press({
+                context,
+                settings,
+                label: widgetLabel(widget, settings),
+                build: () => buildWidgetRequest({
+                    baseUrl: settings.baseUrl,
+                    widget,
+                    action: settings.action,
+                    streamKey: settings.streamKey,
+                    values: { amount: settings.amount, kind: settings.kind },
+                }),
+            });
+        },
+    });
+    return action;
+}
 
 /** Prefer the user's label, else the registry label, else the raw action id. */
-function widgetLabel(settings) {
+function widgetLabel(widget, settings) {
     if (settings.label) return settings.label;
-    const descriptor = findAction(settings.widget, settings.action);
+    const descriptor = findAction(widget, settings.action);
     return (descriptor && descriptor.label) || settings.action || '';
+}
+
+// Legacy "Widget control": one button, the widget picked in the Property Inspector.
+// Kept so keys configured before the per-widget buttons existed keep working.
+plugin.widget = makeWidgetAction(
+    { baseUrl: DEFAULT_BASE_URL, widget: 'alert-queue', action: 'play', streamKey: '', amount: '', kind: '', label: '', icon: '' },
+    (settings) => ({
+        widget: settings.widget,
+        icon: resolveWidgetIcon(settings.widget, settings.action, settings.icon),
+    }),
+);
+
+// One button per widget (UUID id.trakteer.streamdock.<button.id>). The widget comes from
+// the button, never from settings.widget, so a stale value there cannot redirect a key.
+for (const button of WIDGET_BUTTONS) {
+    plugin[button.id] = makeWidgetAction(
+        { baseUrl: DEFAULT_BASE_URL, action: buttonActions(button.id)[0].id, streamKey: '', amount: '', kind: '', label: '', icon: '' },
+        (settings) => {
+            const hit = findButtonAction(button.id, settings.action);
+            return {
+                // An action this button does not offer: no widget, so the build fails early.
+                widget: hit ? hit.widget : null,
+                icon: resolveButtonIcon(button.id, settings.action, settings.icon),
+            };
+        },
+    );
 }
 
 module.exports = { plugin };

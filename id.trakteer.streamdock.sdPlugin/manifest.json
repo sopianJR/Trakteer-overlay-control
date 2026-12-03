@@ -51,8 +51,346 @@
       "PropertyInspectorPath": "propertyInspector/testalert/index.html"
     },
     {
+      "Icon": "static/actions/Megaphone.png",
+      "Name": "Alert box",
+      "States": [
+        {
+          "Image": "static/icons/Megaphone.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "play",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Alert box widget (play, pause, next, previous, …)",
+      "UUID": "id.trakteer.streamdock.alertbox",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/MusicNotes.png",
+      "Name": "Soundboard",
+      "States": [
+        {
+          "Image": "static/icons/MusicNotes.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "play",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Soundboard widget (play, pause, next, previous, …)",
+      "UUID": "id.trakteer.streamdock.soundboard",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/Playlist.png",
+      "Name": "Musicbox",
+      "States": [
+        {
+          "Image": "static/icons/Playlist.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "play",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Musicbox widget (play, pause, next, previous, …)",
+      "UUID": "id.trakteer.streamdock.musicbox",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/GameController.png",
+      "Name": "Mabar queue",
+      "States": [
+        {
+          "Image": "static/icons/GameController.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "lock",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Mabar queue widget (lock, unlock, move all to queue, complete all in lobby, …)",
+      "UUID": "id.trakteer.streamdock.mabar",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/QrCode.png",
+      "Name": "QR code",
+      "States": [
+        {
+          "Image": "static/icons/QrCode.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "toggle_hide",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer QR code widget (toggle hide, toggle open/close, toggle flash, restart widget)",
+      "UUID": "id.trakteer.streamdock.qrcode",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/ListBullets.png",
+      "Name": "Activity feed",
+      "States": [
+        {
+          "Image": "static/icons/ListBullets.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "toggle_pause",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Activity feed widget (toggle pause, toggle hide, scroll up, scroll down, …)",
+      "UUID": "id.trakteer.streamdock.activity",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/Timer.png",
+      "Name": "Timer",
+      "States": [
+        {
+          "Image": "static/icons/Timer.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "pause",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Timer widget (pause, resume, hide, show, …)",
+      "UUID": "id.trakteer.streamdock.timer",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/TextAa.png",
+      "Name": "Running text",
+      "States": [
+        {
+          "Image": "static/icons/TextAa.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "pause",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Running text widget (pause, resume, hide, show, …)",
+      "UUID": "id.trakteer.streamdock.runningtext",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/Trophy.png",
+      "Name": "Leaderboard",
+      "States": [
+        {
+          "Image": "static/icons/Trophy.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "hide",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Leaderboard widget (hide, show, flash, unflash, …)",
+      "UUID": "id.trakteer.streamdock.leaderboard",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/Target.png",
+      "Name": "Goal",
+      "States": [
+        {
+          "Image": "static/icons/Target.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "hide",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Goal widget (hide, show, flash on, flash off)",
+      "UUID": "id.trakteer.streamdock.goal",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/Medal.png",
+      "Name": "Milestone",
+      "States": [
+        {
+          "Image": "static/icons/Medal.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "hide",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Milestone widget (hide, show, flash on, flash off, …)",
+      "UUID": "id.trakteer.streamdock.milestone",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/ChartBar.png",
+      "Name": "Polling",
+      "States": [
+        {
+          "Image": "static/icons/ChartBar.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "hide",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Polling widget (hide, show, flash on, flash off, …)",
+      "UUID": "id.trakteer.streamdock.polling",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
+      "Icon": "static/actions/Gift.png",
+      "Name": "Gacha",
+      "States": [
+        {
+          "Image": "static/icons/Gift.png",
+          "TitleAlignment": "bottom",
+          "FontSize": "10"
+        }
+      ],
+      "Settings": {
+        "baseUrl": "https://ws.trakteer.id",
+        "action": "spin",
+        "streamKey": "",
+        "amount": "",
+        "kind": "",
+        "label": "",
+        "icon": ""
+      },
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "Tooltip": "Control the Trakteer Gacha widget (spin, close result, close and remove result, hide, …)",
+      "UUID": "id.trakteer.streamdock.gacha",
+      "PropertyInspectorPath": "propertyInspector/widget/index.html"
+    },
+    {
       "Icon": "static/icon-action.png",
-      "Name": "Widget control",
+      "Name": "Widget control (legacy)",
       "States": [
         {
           "Image": "static/key.png",
@@ -73,7 +411,7 @@
       "Controllers": ["Keypad"],
       "UserTitleEnabled": true,
       "SupportedInMultiActions": true,
-      "Tooltip": "Control one Trakteer overlay widget (timer, goal, gacha, queue, ...)",
+      "Tooltip": "Older all-in-one widget button: pick the widget, then the action. Kept so existing keys keep working; new keys should use the per-widget buttons",
       "UUID": "id.trakteer.streamdock.widget",
       "PropertyInspectorPath": "propertyInspector/widget/index.html"
     }
@@ -87,7 +425,7 @@
   "Description": "Control Trakteer stream overlay widgets from a StreamDock macropad.",
   "Category": "Trakteer",
   "CategoryIcon": "static/icon-plugin.png",
-  "Version": "0.1.0",
+  "Version": "0.2.0",
   "URL": "https://trakteer.id",
   "OS": [
     {

@@ -1,14 +1,15 @@
 # Trakteer Overlay Control — StreamDock plugin
 
 Kontrol widget overlay Trakteer dari tombol macropad StreamDock.
-Versi 0.1.0, langkah pertama: tiga action, tanpa knob, tanpa multi-state.
+Versi 0.2.0: satu tombol per widget, plus Overlay control dan Test alert. Tanpa knob,
+tanpa multi-state.
 
 ```
 id.trakteer.streamdock.sdPlugin/   paket plugin (ini yang dipasang)
-  manifest.json                    deklarasi 3 action
+  manifest.json                    deklarasi 16 action (13 tombol widget + 3 lainnya)
   plugin/                          proses Node.js
     index.js                       event StreamDock -> request
-    lib/endpoints.js               registry endpoint trakteer-ws
+    lib/endpoints.js               registry endpoint trakteer-ws + daftar tombol per widget
     lib/trakteer-api.js            bangun + kirim request
     lib/feedback.js                umpan balik tombol
     lib/icons.js                   baca PNG ikon tombol (static/icons) untuk setImage
@@ -16,12 +17,13 @@ id.trakteer.streamdock.sdPlugin/   paket plugin (ini yang dipasang)
   propertyInspector/               UI pengaturan per tombol
   static/                          ikon plugin + key.png
   static/icons/                    ikon tombol (Phosphor, PNG 144x144, dibuat tools/make-key-icons.js)
+  static/actions/                  ikon daftar action per widget (Phosphor, PNG 40x40, tool yang sama)
 tools/mock-ws-server.js            mock trakteer-ws untuk uji lokal
 tools/check-manifest.js            cek manifest/paket
 tools/check-property-inspectors.js cek halaman PI dalam satu scope bersama
 tools/make-icons.js                ikon plugin/aksi dari logo (tools/assets) + key.png
 tools/make-key-icons.js            render ikon Phosphor jadi PNG tombol (npm run icons)
-test/                              112 test (unit + integrasi + runtime + PI + ikon)
+test/                              131 test (unit + integrasi + runtime + PI + ikon)
 docs/endpoint-map.md               peta endpoint kontrol trakteer-ws
 docs/device-compatibility.md       riset perangkat yang didukung
 ```
@@ -32,7 +34,31 @@ docs/device-compatibility.md       riset perangkat yang didukung
 |---|---|---|
 | Overlay control | `POST /api/controls/:action` | play, pause, next, censor text, censor media |
 | Test alert | `GET /api/overlay/alert-queue/test/:mediaType` | memicu alert uji (notification, tts, youtube, tiktok, instagram, voice-note, gambar, gif) — route yang sama dengan tombol test di dashboard |
-| Widget control | endpoint per widget | alert queue, soundboard, musicbox, mabar, qr-code, activity, timer, running text, leaderboard, goal, milestone, polling, gacha |
+| Tombol per widget (13) | endpoint per widget | satu tombol untuk tiap widget; dropdown Action hanya berisi action widget itu (lihat tabel di bawah) |
+| Widget control (legacy) | endpoint per widget | tombol lama: pilih widget, lalu action. Dipertahankan supaya tombol yang sudah terpasang tetap jalan; untuk tombol baru pakai tombol per widget |
+
+Tombol per widget, dengan ikonnya di daftar action dan di tombol saat baru ditarik:
+
+| Tombol | Widget | Ikon | Catatan |
+|---|---|---|---|
+| Alert box | alert queue | Megaphone | tanpa action test; test alert lewat tombol **Test alert** |
+| Soundboard | soundboard queue + soundboard overlay | MusicNotes | play, pause, next, prev, hold, resume, clear, toggle hide, restart |
+| Musicbox | musicbox queue | Playlist | |
+| Mabar queue | mabar queue | GameController | |
+| QR code | qr-code | QrCode | |
+| Activity feed | activity | ListBullets | test event butuh field `Kind` |
+| Timer | timer | Timer | add/subtract/set butuh field `Amount` |
+| Running text | running text | TextAa | |
+| Leaderboard | leaderboard | Trophy | |
+| Goal | goal | Target | |
+| Milestone | milestone | Medal | |
+| Polling | polling | ChartBar | |
+| Gacha | gacha | Gift | |
+
+Daftar tombol ada di `WIDGET_BUTTONS` (`plugin/lib/endpoints.js`); UUID-nya
+`id.trakteer.streamdock.<id>`. Semua tombol widget memakai satu halaman Property Inspector
+(`propertyInspector/widget/`), yang membaca UUID action untuk tahu widget mana yang
+ditampilkan. Untuk UUID `widget` (legacy) halaman itu tetap menampilkan pilihan widget.
 
 Tabel lengkap endpoint, action valid, dan field body ada di `docs/endpoint-map.md`.
 
@@ -63,11 +89,12 @@ Tarik salah satu action ke tombol, lalu isi di Property Inspector:
 
 - **Overlay control**: field `Token ID` — stream token dari pengaturan overlay
   Trakteer.
-- **Test alert** dan **Widget control**: field `Stream key`.
+- **Test alert**, semua tombol per widget, dan **Widget control (legacy)**: field
+  `Stream key`. Stream key disimpan per tombol, jadi isi di setiap tombol yang dipasang.
 
 Letak stream key: Dashboard → Stream Overlay → Controls → **Stream Deck**. Modal
 itu menampilkan URL API lengkap per aksi; nilai `token=` di URL tersebut adalah
-stream key yang dipakai kedua action di atas. Tombol **Test alert** yang dibuat
+stream key yang dipakai action-action di atas. Tombol **Test alert** yang dibuat
 dengan versi plugin sebelumnya (field `Token ID` + media `youtube`/`null`/dst)
 tetap jalan: nilainya dimigrasikan otomatis saat Property Inspector dibuka.
 
@@ -95,16 +122,19 @@ Token/stream key yang salah format ditolak sebelum request dikirim.
 ## Ikon tombol
 
 Setiap tombol tampil dengan ikon Phosphor, paket ikon yang sama dengan dashboard Trakteer
-(`@phosphor-icons/react` 2.1.7). Ikon dipilih otomatis dari aksinya: Play untuk play, Megaphone
-untuk alert box, Timer untuk widget timer, dan seterusnya. Aturannya ada di
-`plugin/lib/endpoints.js`: ikon widget, `ACTION_ICONS` untuk id aksi yang dipakai bersama, dan
-`icon` pada aksi tertentu. Di Property Inspector, field **Icon** bisa menimpanya; **Auto**
-mengikuti aksi.
+(`@phosphor-icons/react` 2.1.7). Ikon dipilih otomatis dari aksinya: Play untuk play, Plus
+untuk tambah waktu timer, dan seterusnya; aksi tanpa ikon sendiri memakai ikon widgetnya
+(Gift untuk spin gacha). Aturannya ada di `plugin/lib/endpoints.js`: ikon widget,
+`ACTION_ICONS` untuk id aksi yang dipakai bersama, dan `icon` pada aksi tertentu. Di Property
+Inspector, field **Icon** bisa menimpanya; **Auto** mengikuti aksi.
 
-Ikonnya PNG 144x144 (bobot bold, putih di atas gradien merah logo Trakteer, `#be1e2d` ke
-`#db2935`, sama dengan `key.png`) di
-`static/icons/`, dikirim ke tombol lewat `setImage`. PNG-nya sudah ada di repo, jadi memasang
-plugin tidak butuh langkah tambahan. Untuk membuat ulang, misalnya setelah menambah ikon di
+Ikon widget juga dipakai di dua tempat lain: ikon tombol per widget di daftar action Stream
+Dock (PNG 40x40 di `static/actions/`, ukuran ikon action dari style guide SDK) dan gambar awal
+tombol saat baru ditarik (`States.Image` di manifest).
+
+Ikon tombol berupa PNG 144x144 (bobot bold, putih di atas gradien merah logo Trakteer,
+`#be1e2d` ke `#db2935`, sama dengan `key.png`) di `static/icons/`, dikirim ke tombol lewat
+`setImage`. PNG-nya sudah ada di repo, jadi memasang plugin tidak butuh langkah tambahan. Untuk membuat ulang, misalnya setelah menambah ikon di
 registry atau mengubah gaya di `tools/make-key-icons.js`:
 
 ```bash
@@ -112,7 +142,8 @@ npm install     # di root repo; memasang devDependency (Phosphor dan resvg), buk
 npm run icons
 ```
 
-Ikon Phosphor berlisensi MIT; pemberitahuannya ada di `static/icons/LICENSE.txt`.
+Ikon Phosphor berlisensi MIT; pemberitahuannya ada di `static/icons/LICENSE.txt` dan
+`static/actions/LICENSE.txt`.
 
 ## Cara uji tanpa perangkat
 
@@ -135,11 +166,13 @@ node tools/check-manifest.js
 # (seperti <script src> di browser), lalu buktikan form terisi.
 # Ini yang menangkap SyntaxError "Identifier 'X' has already been declared" —
 # node --check tidak bisa, karena ia hanya melihat satu file sekaligus.
+# Halaman widget diuji dua kali: mode legacy dan mode tombol per widget.
 node tools/check-property-inspectors.js
 
-# 112 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon) + integrasi (HTTP ke mock)
-#          + runtime (proses plugin nyata lewat fake host StreamDock)
-#          + Property Inspector (scope bersama, migrasi setting legacy)
+# 131 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon, tombol per widget)
+#          + integrasi (HTTP ke mock)
+#          + runtime (proses plugin nyata lewat fake host StreamDock, termasuk tiap tombol widget)
+#          + Property Inspector (scope bersama, migrasi setting legacy, mode tombol per widget)
 node --test test/*.test.js
 
 # semuanya
@@ -168,12 +201,15 @@ kalau tidak server menjawab `room_not_found`.
 
 ## Sudah diuji di perangkat
 
-Plugin sudah dicoba di aplikasi Stream Dock dengan perangkat StreamDock fisik (Desember 2026)
-dan berjalan sesuai harapan. Test otomatis di repo ini tetap memakai fake host, bukan
-software vendor.
+Versi 0.1.0 sudah dicoba di aplikasi Stream Dock dengan perangkat StreamDock fisik
+(Desember 2026) dan berjalan sesuai harapan. Test otomatis di repo ini tetap memakai fake
+host, bukan software vendor.
 
 ## Yang belum diverifikasi
 
+- Tombol per widget (0.2.0) di perangkat: 13 tombol muncul di kategori Trakteer dengan ikon
+  40x40-nya, Property Inspector menyembunyikan pilihan widget, dan tombol **Widget control**
+  yang sudah terpasang sebelumnya tetap jalan setelah update.
 - Apakah versi Stream Dock AJAZZ 1.0/2.0 memenuhi `Software.MinimumVersion`
   `3.10.188.226` di manifest. Kalau plugin tidak muncul di perangkat Ajazz,
   turunkan nilai itu ke `2.9` dan uji ulang.

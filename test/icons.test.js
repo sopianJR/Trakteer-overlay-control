@@ -159,9 +159,40 @@ test('no icon PNG is left behind that nothing refers to', () => {
 });
 
 test('the Phosphor licence travels with the icons', () => {
-    const notice = fs.readFileSync(path.join(ICON_DIR, 'LICENSE.txt'), 'utf8');
-    assert.match(notice, /Phosphor/);
-    assert.match(notice, /MIT License/);
+    for (const dir of [ICON_DIR, ACTION_ICON_DIR]) {
+        const notice = fs.readFileSync(path.join(dir, 'LICENSE.txt'), 'utf8');
+        assert.match(notice, /Phosphor/, dir);
+        assert.match(notice, /MIT License/, dir);
+    }
+});
+
+// ── action-list icons (one per per-widget button) ────────────────────────────
+
+const ACTION_ICON_DIR = path.join(path.dirname(ICON_DIR), 'actions');
+const BUTTON_ICONS = new Set(registry.WIDGET_BUTTONS.map((b) => b.icon));
+
+test('every widget button icon ships as a 40x40 RGBA action-list PNG', () => {
+    for (const name of BUTTON_ICONS) {
+        const file = path.join(ACTION_ICON_DIR, `${name}.png`);
+        assert.ok(fs.existsSync(file), `static/actions/${name}.png is missing; run "npm run icons"`);
+        const png = fs.readFileSync(file);
+        assert.ok(png.subarray(0, 8).equals(PNG_SIGNATURE), `${name}.png is not a PNG`);
+        assert.equal(png.readUInt32BE(16), 40, `${name}.png width`);
+        assert.equal(png.readUInt32BE(20), 40, `${name}.png height`);
+        assert.equal(png[25], 6, `${name}.png colour type (6 = RGBA)`);
+    }
+});
+
+test('every widget button icon also ships as a key image, and its widget has a distinct one', () => {
+    for (const name of BUTTON_ICONS) assert.ok(SHIPPED.has(name), `${name} is a key icon too`);
+    assert.equal(BUTTON_ICONS.size, registry.WIDGET_BUTTONS.length, 'each button gets its own icon');
+});
+
+test('no action-list PNG is left behind that no button refers to', () => {
+    const strays = fs.readdirSync(ACTION_ICON_DIR)
+        .filter((file) => file.endsWith('.png'))
+        .filter((file) => !BUTTON_ICONS.has(file.slice(0, -'.png'.length)));
+    assert.deepEqual(strays, [], 'run "npm run icons" to remove them');
 });
 
 // ── iconDataUri ──────────────────────────────────────────────────────────────

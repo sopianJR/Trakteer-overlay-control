@@ -149,6 +149,8 @@ const WIDGETS = {
                 keyField: 'token',
                 extras: { widget_type: 'alert-box' },
                 icon: media.icon,
+                // The Alert box button leaves these to the dedicated Test alert button.
+                testAlert: true,
             })),
         ],
     },
@@ -244,7 +246,7 @@ const WIDGETS = {
     },
     'running-text': {
         label: 'Running text',
-        icon: 'ArrowRight',
+        icon: 'TextAa',
         actions: [
             { id: 'pause', label: 'Pause', method: 'GET', path: '/api/overlay/running-text/control', send: 'query', keyField: 'stream_key', actionField: 'action' },
             { id: 'resume', label: 'Resume', method: 'GET', path: '/api/overlay/running-text/control', send: 'query', keyField: 'stream_key', actionField: 'action' },
@@ -272,7 +274,7 @@ const WIDGETS = {
     },
     goal: {
         label: 'Goal',
-        icon: 'TrendUp',
+        icon: 'Target',
         actions: [
             { id: 'hide', label: 'Hide', method: 'GET', path: '/api/overlay/goal/control', send: 'query', keyField: 'stream_key', actionField: 'action' },
             { id: 'show', label: 'Show', method: 'GET', path: '/api/overlay/goal/control', send: 'query', keyField: 'stream_key', actionField: 'action' },
@@ -346,6 +348,72 @@ function findAction(widgetId, actionId) {
     const widget = WIDGETS[widgetId];
     if (!widget) return null;
     return widget.actions.find((a) => a.id === actionId) || null;
+}
+
+/**
+ * One StreamDock button per widget, as the creator sees it on the dashboard.
+ *
+ *   id        last segment of the action UUID (id.trakteer.streamdock.<id>). The SDK
+ *             dispatches on that segment (`plugin[id]`), so it must stay free of the
+ *             generic/testalert/widget handlers and of Plugins instance members.
+ *   widgets   registry widgets whose actions the button offers, in order. Soundboard
+ *             spans two endpoints; their action ids do not collide, so one button can
+ *             hold both and each action still knows its own widget.
+ *   hideTestAlerts  drop the alert-queue "Test: …" actions; the Test alert button has them.
+ *
+ * The button's icon is its first widget's icon, so WIDGETS stays the one icon source.
+ * The legacy "Widget control" action (UUID suffix `widget`) still offers every widget.
+ */
+const WIDGET_BUTTONS = [
+    { id: 'alertbox', label: 'Alert box', widgets: ['alert-queue'], hideTestAlerts: true },
+    { id: 'soundboard', label: 'Soundboard', widgets: ['soundboard-queue', 'soundboard'] },
+    { id: 'musicbox', label: 'Musicbox', widgets: ['musicbox-queue'] },
+    { id: 'mabar', label: 'Mabar queue', widgets: ['mabar-queue'] },
+    { id: 'qrcode', label: 'QR code', widgets: ['qr-code'] },
+    { id: 'activity', label: 'Activity feed', widgets: ['activity'] },
+    { id: 'timer', label: 'Timer', widgets: ['timer'] },
+    { id: 'runningtext', label: 'Running text', widgets: ['running-text'] },
+    { id: 'leaderboard', label: 'Leaderboard', widgets: ['leaderboard'] },
+    { id: 'goal', label: 'Goal', widgets: ['goal'] },
+    { id: 'milestone', label: 'Milestone', widgets: ['milestone'] },
+    { id: 'polling', label: 'Polling', widgets: ['polling'] },
+    { id: 'gacha', label: 'Gacha', widgets: ['gacha'] },
+].map((button) => ({ ...button, icon: WIDGETS[button.widgets[0]].icon }));
+
+/**
+ * @param {string} buttonId
+ * @returns {object|null} the WIDGET_BUTTONS entry
+ */
+function findButton(buttonId) {
+    return WIDGET_BUTTONS.find((b) => b.id === buttonId) || null;
+}
+
+/**
+ * The actions a button offers, each tagged with the widget it belongs to.
+ * @param {string} buttonId
+ * @returns {Array<object>} descriptors plus `widget`; empty for an unknown button
+ */
+function buttonActions(buttonId) {
+    const button = findButton(buttonId);
+    if (!button) return [];
+    const out = [];
+    for (const widgetId of button.widgets) {
+        for (const action of WIDGETS[widgetId].actions) {
+            if (button.hideTestAlerts && action.testAlert) continue;
+            out.push({ ...action, widget: widgetId });
+        }
+    }
+    return out;
+}
+
+/**
+ * @param {string} buttonId
+ * @param {string} actionId
+ * @returns {{ widget: string, descriptor: object }|null}
+ */
+function findButtonAction(buttonId, actionId) {
+    const hit = buttonActions(buttonId).find((a) => a.id === actionId);
+    return hit ? { widget: hit.widget, descriptor: findAction(hit.widget, hit.id) } : null;
 }
 
 /**
@@ -455,6 +523,21 @@ function resolveWidgetIcon(widgetId, actionId, override) {
         || null;
 }
 
+/**
+ * Icon for a per-widget button: the action's icon when the action belongs to the button,
+ * else the button's own (widget) icon, so a key never goes blank.
+ * @param {string} buttonId
+ * @param {string} actionId
+ * @param {string} [override]
+ * @returns {string|null} null only for an unknown button
+ */
+function resolveButtonIcon(buttonId, actionId, override) {
+    const hit = findButtonAction(buttonId, actionId);
+    if (hit) return resolveWidgetIcon(hit.widget, actionId, override);
+    const button = findButton(buttonId);
+    return validIcon(override) || (button && button.icon) || null;
+}
+
 /** Icon for the generic broadcast action (play, pause, next, censor…). */
 function resolveBroadcastIcon(actionId, override) {
     return validIcon(override) || actionIcon(actionId) || BROADCAST_FALLBACK_ICON;
@@ -478,11 +561,16 @@ const registry = {
     WIDGETS,
     widgetIds,
     findAction,
+    WIDGET_BUTTONS,
+    findButton,
+    buttonActions,
+    findButtonAction,
     ACTION_ICONS,
     EXTRA_ICONS,
     ICON_CHOICES,
     iconNames,
     resolveWidgetIcon,
+    resolveButtonIcon,
     resolveBroadcastIcon,
     resolveTestAlertIcon,
 };

@@ -21,6 +21,11 @@ const {
     findAction,
     TEST_ALERT_MEDIA,
     resolveTestAlertMedia,
+    WIDGET_BUTTONS,
+    findButton,
+    buttonActions,
+    findButtonAction,
+    resolveButtonIcon,
 } = require('../id.trakteer.streamdock.sdPlugin/plugin/lib/endpoints');
 
 const TOKEN = 'mockstreamkey01';
@@ -304,6 +309,94 @@ test('no two actions of a widget send the same request', () => {
             seen.set(signature, action.id);
         }
     }
+});
+
+// ── per-widget buttons ───────────────────────────────────────────────────────
+
+test('widget buttons cover every registry widget exactly once', () => {
+    const covered = WIDGET_BUTTONS.flatMap((b) => b.widgets);
+    assert.deepEqual([...covered].sort(), Object.keys(WIDGETS).sort());
+    assert.equal(new Set(covered).size, covered.length, 'no widget sits on two buttons');
+});
+
+test('widget button ids are safe dispatch keys', () => {
+    // The SDK dispatches on the last UUID segment: plugin[segment][event](data). A button
+    // id equal to a Plugins member (or the instance's `ws`) would overwrite it. The SDK
+    // file cannot be required here (it reads the host's argv at load), so read its source.
+    const sdk = require('node:fs').readFileSync(
+        require('node:path').join(__dirname, '..', 'id.trakteer.streamdock.sdPlugin', 'plugin', 'utils', 'plugin.js'), 'utf8',
+    );
+    const body = sdk.slice(sdk.indexOf('class Plugins'), sdk.indexOf('class Actions'));
+    const members = new Set([...body.matchAll(/^ {4}(?:static )?([A-Za-z_$][\w$]*)\s*(?:\(|=)/gm)].map((m) => m[1]));
+    members.add('ws');
+    assert.ok(members.has('setTitle') && members.has('showOk'), `sanity: parsed ${[...members].join(', ')}`);
+
+    const taken = new Set(['generic', 'testalert', 'widget']);
+    for (const button of WIDGET_BUTTONS) {
+        assert.match(button.id, /^[a-z]+$/, `${button.id}: plain lowercase, no dots or dashes`);
+        assert.equal(taken.has(button.id), false, `${button.id} is already a handler`);
+        assert.equal(members.has(button.id), false, `${button.id} would shadow Plugins.${button.id}`);
+        taken.add(button.id);
+    }
+});
+
+test('a button never offers two actions with the same id', () => {
+    for (const button of WIDGET_BUTTONS) {
+        const ids = buttonActions(button.id).map((a) => a.id);
+        assert.equal(new Set(ids).size, ids.length, `${button.id}: ${ids.join(', ')}`);
+        assert.ok(ids.length > 0, `${button.id} offers at least one action`);
+    }
+});
+
+test('every button action builds a request for its own widget', () => {
+    for (const button of WIDGET_BUTTONS) {
+        for (const action of buttonActions(button.id)) {
+            const hit = findButtonAction(button.id, action.id);
+            assert.equal(hit.widget, action.widget);
+            assert.equal(hit.descriptor, findAction(action.widget, action.id));
+            const built = buildWidgetRequest({
+                baseUrl: '', widget: hit.widget, action: action.id, streamKey: TOKEN, values: { amount: 5, kind: 'support' },
+            });
+            assert.equal(built.ok, true, `${button.id}/${action.id}: ${built.error}`);
+        }
+    }
+});
+
+test('the Alert box button leaves the test alerts out', () => {
+    const ids = buttonActions('alertbox').map((a) => a.id);
+    for (const media of TEST_ALERT_MEDIA) assert.equal(ids.includes(media.id), false, media.id);
+    assert.equal(findButtonAction('alertbox', 'tts'), null);
+    // The legacy widget list, and so the Test alert route, still has them.
+    assert.ok(findAction('alert-queue', 'tts'));
+    assert.equal(ids.length, WIDGETS['alert-queue'].actions.length - TEST_ALERT_MEDIA.length);
+});
+
+test('the Soundboard button routes each action to its own endpoint', () => {
+    const request = (action) => {
+        const { widget } = findButtonAction('soundboard', action);
+        return buildWidgetRequest({ baseUrl: '', widget, action, streamKey: TOKEN }).request;
+    };
+    const play = request('play');
+    assert.equal(play.method, 'POST');
+    assert.equal(new URL(play.url).pathname, '/api/overlay/soundboard-queue/control');
+    assert.deepEqual(play.body, { stream_key: TOKEN, action: 'play' });
+
+    const hide = request('toggle_hide');
+    assert.equal(hide.method, 'GET');
+    assert.equal(new URL(hide.url).pathname, '/api/overlay/soundboard/control/toggle_hide');
+});
+
+test('button icons: the widget icon on the list, the action icon on the key', () => {
+    assert.equal(findButton('timer').icon, 'Timer');
+    assert.equal(findButton('goal').icon, 'Target');
+    assert.equal(findButton('runningtext').icon, 'TextAa');
+    assert.equal(findButton('soundboard').icon, 'MusicNotes');
+    assert.equal(resolveButtonIcon('timer', 'add'), 'Plus');
+    assert.equal(resolveButtonIcon('gacha', 'spin'), 'Gift', 'no shared icon for spin: the widget icon');
+    assert.equal(resolveButtonIcon('timer', 'spin'), 'Timer', 'an action the button lacks: still the widget icon');
+    assert.equal(resolveButtonIcon('timer', 'add', 'Star'), 'Star');
+    assert.equal(findButton('nope'), null);
+    assert.deepEqual(buttonActions('nope'), []);
 });
 
 test('milestone: show and hide share the server action `hide`, told apart by item', () => {

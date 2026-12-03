@@ -35,10 +35,40 @@ const REQUIRED_FIELDS = {
     generic: ['action', 'tokenId', 'baseUrl'],
 };
 
+/**
+ * The widget page serves the legacy all-in-one action and every per-widget button; it
+ * tells them apart by the action UUID action.js stores in `$action`. Each mode gets its
+ * own run so a button-mode regression cannot hide behind a passing legacy run.
+ */
+const RUNS = propertyInspectorPages().flatMap((page) => {
+    const base = {
+        page,
+        name: page,
+        uuid: `id.trakteer.streamdock.${page}`,
+        settings: SAMPLE_SETTINGS[page] || {},
+        required: REQUIRED_FIELDS[page] || [],
+        hidden: [],
+    };
+    if (page !== 'widget') return [base];
+    return [
+        { ...base, name: 'widget (legacy Widget control)' },
+        {
+            ...base,
+            name: 'widget (Timer button)',
+            uuid: 'id.trakteer.streamdock.timer',
+            // A stale widget value must not leak in: the button fixes the widget.
+            settings: { widget: 'goal', action: 'add', amount: '30', streamKey: 'mockstreamkey01' },
+            required: ['action', 'amount', 'streamKey', 'baseUrl'],
+            hidden: ['row-widget'],
+        },
+    ];
+});
+
 let failures = 0;
 
-for (const page of propertyInspectorPages()) {
-    console.log(`\n=== propertyInspector/${page} ===`);
+for (const run of RUNS) {
+    const { page } = run;
+    console.log(`\n=== propertyInspector/${run.name} ===`);
 
     let pi;
     try {
@@ -73,9 +103,10 @@ for (const page of propertyInspectorPages()) {
 
     // Replay what action.js's onmessage does for the host's first didReceiveSettings:
     // build the $settings proxy, reveal the form, then dispatch to $propEvent.
-    const settings = SAMPLE_SETTINGS[page] || {};
+    const { settings } = run;
     try {
         pi.evaluate(`(() => {
+            $action = ${JSON.stringify(run.uuid)};
             const payload = { settings: ${JSON.stringify(settings)} };
             $websocket = { saveData() {} };
             $settings = new Proxy(payload.settings, {
@@ -100,7 +131,7 @@ for (const page of propertyInspectorPages()) {
     console.log(`  wrapper      display=${JSON.stringify(wrapper.style.display)} (after didReceiveSettings)`);
     console.log(`  fields       ${JSON.stringify(filled)}`);
 
-    const required = REQUIRED_FIELDS[page] || [];
+    const { required } = run;
     const emptyFields = required.filter((id) => {
         const value = filled[id];
         return value === undefined || value === '' || value === '<empty>';
@@ -113,6 +144,12 @@ for (const page of propertyInspectorPages()) {
     if (wrapper.style.display !== 'block') {
         failures++;
         console.log('  FAIL         form was never revealed');
+        continue;
+    }
+    const shown = run.hidden.filter((id) => !pi.document.getElementById(id)?.classList.contains('hidden'));
+    if (shown.length) {
+        failures++;
+        console.log(`  FAIL         row(s) that should be hidden are shown: ${shown.join(', ')}`);
         continue;
     }
     console.log(`  OK           page loads, form revealed, required fields filled (${required.join(', ')})`);
