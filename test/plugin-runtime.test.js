@@ -5,7 +5,7 @@
  * parses: a keyUp event goes in, an HTTP request lands on the mock trakteer-ws,
  * and the plugin answers the host with showOk / showAlert and a title.
  *
- * Run: node --test test/
+ * Run: npm test
  */
 
 'use strict';
@@ -556,4 +556,86 @@ test('a per-widget button refuses an action it does not offer, without a request
     host.send(keyUp(buttonUuid('goal'), 'ctx-goal-add', settings));
     await host.waitFor((f) => f.event === 'showAlert' && f.context === 'ctx-goal-add');
     assert.equal(mock.received.length, before, 'no HTTP request should have been made');
+});
+
+// ── one press at a time ──────────────────────────────────────────────────────
+
+const { PRESS_COOLDOWN_MS } = require('../id.trakteer.streamdock.sdPlugin/plugin/lib/press-guard');
+
+test('a key sends one request at a time: a quick second press is dropped', async (t) => {
+    const mock = await startMock();
+    const host = await startHost();
+    t.after(async () => { await host.stop(); await mock.stop(); });
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    const ctx = 'ctx-double';
+    const settings = { baseUrl: mock.baseUrl, action: 'pause', streamKey: KNOWN_KEY, label: '' };
+    const timerRequests = () => mock.received.filter((r) => r.path === '/api/overlay/timer/control').length;
+    const answers = () => host.frames.filter((f) => f.event === 'showOk' && f.context === ctx).length;
+
+    host.send(willAppear(buttonUuid('timer'), ctx, settings));
+    await host.waitFor((f) => f.event === 'setTitle' && f.context === ctx);
+
+    // A double tap: both presses arrive before the first request has answered.
+    host.send(keyUp(buttonUuid('timer'), ctx, settings));
+    host.send(keyUp(buttonUuid('timer'), ctx, settings));
+    await host.waitFor((f) => f.event === 'showOk' && f.context === ctx);
+    // Still inside the cooldown after the answer: dropped too.
+    host.send(keyUp(buttonUuid('timer'), ctx, settings));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(timerRequests(), 1, 'only the first press reached the server');
+    assert.equal(answers(), 1, 'and only it was answered');
+
+    // Once the cooldown has passed the key works again.
+    await new Promise((r) => setTimeout(r, PRESS_COOLDOWN_MS));
+    host.send(keyUp(buttonUuid('timer'), ctx, settings));
+    await host.waitFor((f) => f.event === 'showOk' && f.context === ctx && answers() === 2);
+    assert.equal(timerRequests(), 2);
+});
+
+test('another key is not held up by a busy one', async (t) => {
+    const mock = await startMock();
+    const host = await startHost();
+    t.after(async () => { await host.stop(); await mock.stop(); });
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    const settings = { baseUrl: mock.baseUrl, action: 'pause', streamKey: KNOWN_KEY, label: '' };
+    for (const ctx of ['ctx-pair-a', 'ctx-pair-b']) {
+        host.send(willAppear(buttonUuid('timer'), ctx, settings));
+        await host.waitFor((f) => f.event === 'setTitle' && f.context === ctx);
+    }
+    host.send(keyUp(buttonUuid('timer'), 'ctx-pair-a', settings));
+    host.send(keyUp(buttonUuid('timer'), 'ctx-pair-b', settings));
+    await host.waitFor((f) => f.event === 'showOk' && f.context === 'ctx-pair-a');
+    await host.waitFor((f) => f.event === 'showOk' && f.context === 'ctx-pair-b');
+});
+
+// ── log retention ────────────────────────────────────────────────────────────
+
+test('old SDK logs are pruned when the plugin starts; recent and foreign files stay', async (t) => {
+    const fs = require('node:fs');
+    const LOG_DIR = path.resolve(__dirname, '..', 'id.trakteer.streamdock.sdPlugin', 'plugin', 'log');
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    const old = new Date(2000, 0, 1);
+    const fixtures = {
+        '2000.1.1.log': old, // an SDK log from long ago: pruned
+        '1999.12.31.log': new Date(), // SDK-named but written today: kept
+        'keep-me.txt': old, // not an SDK log: never touched
+    };
+    for (const [name, when] of Object.entries(fixtures)) {
+        const file = path.join(LOG_DIR, name);
+        fs.writeFileSync(file, 'fixture\n');
+        fs.utimesSync(file, when, when);
+    }
+    t.after(() => {
+        for (const name of Object.keys(fixtures)) fs.rmSync(path.join(LOG_DIR, name), { force: true });
+    });
+
+    const host = await startHost();
+    t.after(() => host.stop());
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    assert.equal(fs.existsSync(path.join(LOG_DIR, '2000.1.1.log')), false, 'old log pruned');
+    assert.equal(fs.existsSync(path.join(LOG_DIR, '1999.12.31.log')), true, 'recent log kept');
+    assert.equal(fs.existsSync(path.join(LOG_DIR, 'keep-me.txt')), true, 'foreign file kept');
 });

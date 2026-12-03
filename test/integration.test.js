@@ -6,7 +6,7 @@
  * puts on the wire and how it classifies each response — not just that a function
  * returned.
  *
- * Run: node --test test/
+ * Run: npm test
  */
 
 'use strict';
@@ -315,7 +315,8 @@ test('milestone/polling: a request without item is refused, as the server does',
         const url = `${mock.baseUrl}/api/overlay/${widget}/control?stream_key=${KNOWN_KEY}&action=hide`;
         const result = await sendRequest({ method: 'GET', url, headers: {}, body: null });
         assert.equal(result.status, 400, widget);
-        assert.equal(result.error, 'missing_item', widget);
+        assert.equal(result.body.error, 'missing_item', widget);
+        assert.equal(result.error, 'missing item', `${widget}: button text`);
     }
 });
 

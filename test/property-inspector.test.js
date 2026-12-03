@@ -9,7 +9,7 @@
  * `$propEvent` handlers are never installed, and the form stays at `display: none`.
  * On a real Stream Dock that looks like an empty Property Inspector with no error.
  *
- * Run: node --test test/
+ * Run: npm test
  */
 
 'use strict';

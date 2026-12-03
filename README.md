@@ -1,7 +1,7 @@
 # Trakteer Overlay Control — StreamDock plugin
 
 Kontrol widget overlay Trakteer dari tombol macropad StreamDock.
-Versi 0.2.0: satu tombol per widget, plus Overlay control dan Test alert. Tanpa knob,
+Versi 0.2.1: satu tombol per widget, plus Overlay control dan Test alert. Tanpa knob,
 tanpa multi-state.
 
 ```
@@ -13,6 +13,8 @@ id.trakteer.streamdock.sdPlugin/   paket plugin (ini yang dipasang)
     lib/trakteer-api.js            bangun + kirim request
     lib/feedback.js                umpan balik tombol
     lib/icons.js                   baca PNG ikon tombol (static/icons) untuk setImage
+    lib/press-guard.js             satu request per tombol: tekan beruntun diabaikan
+    lib/log-retention.js           hapus log SDK yang lebih tua dari 14 hari saat start
     utils/plugin.js                SDK Mirabox (SDNodeJsSDKV2, tidak dimodifikasi)
   propertyInspector/               UI pengaturan per tombol
   static/                          ikon plugin + key.png
@@ -23,7 +25,9 @@ tools/check-manifest.js            cek manifest/paket
 tools/check-property-inspectors.js cek halaman PI dalam satu scope bersama
 tools/make-icons.js                ikon plugin/aksi dari logo (tools/assets) + key.png
 tools/make-key-icons.js            render ikon Phosphor jadi PNG tombol (npm run icons)
-test/                              131 test (unit + integrasi + runtime + PI + ikon)
+tools/pack.js                      build siap pasang di build/ (npm run pack)
+tools/deploy-local.js              pasang build ke Stream Dock di komputer ini (npm run deploy)
+test/                              149 test (unit + integrasi + runtime + PI + ikon + pack/deploy)
 docs/endpoint-map.md               peta endpoint kontrol trakteer-ws
 docs/device-compatibility.md       riset perangkat yang didukung
 ```
@@ -68,20 +72,40 @@ Butuh software **Stream Dock** dari Mirabox/HotSpot (atau rebrand-nya: Ajazz
 Stream Dock, Press Play, VSDinside, Fifine). Plugin ini **tidak** jalan di software
 Elgato Stream Deck maupun Loupedeck — lihat `docs/device-compatibility.md`.
 
-1. Install dependency proses plugin:
+### Dari repo ini, di komputer yang sama (Windows)
 
-   ```bash
-   cd id.trakteer.streamdock.sdPlugin/plugin
-   npm install
-   ```
+Tutup Stream Dock, jalankan:
 
-2. Copy folder `id.trakteer.streamdock.sdPlugin` (lengkap dengan `plugin/node_modules`)
-   ke direktori plugin StreamDock:
+```bash
+npm run deploy
+```
+
+lalu buka Stream Dock lagi. Kategori **Trakteer** muncul di daftar action.
+
+`deploy` menjalankan `npm run pack` lalu memasang hasilnya:
+
+- **pack** membuat `build/id.trakteer.streamdock.sdPlugin/`: file plugin plus dependency
+  produksi yang dipasang ulang dari lockfile (`npm ci --omit=dev`), tanpa log dan file lokal
+  lain. Sekalian dibuat `build/id.trakteer.streamdock.sdPlugin.zip` untuk dibagikan.
+- **deploy** mencari folder plugin Stream Dock (`%APPDATA%\HotSpot\StreamDock\plugins`, lalu
+  `%APPDATA%\HotSpot\Stream Dock AJAZZ\installedPlugins`), mencadangkan plugin yang terpasang
+  ke `build/backups/<waktu>/`, lalu mengganti isinya. Folder `log/` plugin dibiarkan.
+  - Tiga backup terakhir disimpan. Letaknya di luar folder plugin supaya Stream Dock tidak
+    memuat salinan kedua dengan UUID yang sama.
+  - Untuk rollback, salin folder backup kembali ke folder plugin.
+  - Folder lain: `npm run deploy -- --dir "<folder plugins>"` atau env `STREAMDOCK_PLUGINS_DIR`.
+
+### Manual
+
+1. Buat build dengan `npm run pack`. Cara lain: `npm ci --omit=dev` di
+   `id.trakteer.streamdock.sdPlugin/plugin`, lalu pakai folder plugin itu langsung.
+2. Salin `build/id.trakteer.streamdock.sdPlugin` (atau ekstrak zip-nya, yang berisi folder
+   yang sama) ke direktori plugin Stream Dock:
 
    - Windows: `%APPDATA%\HotSpot\StreamDock\plugins\`
    - macOS: `~/Library/Application Support/HotSpot/StreamDock/plugins/`
 
-3. Restart aplikasi Stream Dock. Kategori **Trakteer** muncul di daftar action.
+3. Restart aplikasi Stream Dock.
 
 ## Isi token
 
@@ -116,6 +140,14 @@ Setiap tekan tombol menghasilkan verdict:
 Sebab yang dipetakan: `overlay offline` (404 `room_not_found`, overlay OBS tidak
 aktif), `bad stream key` (401), isi error server untuk 400, `payload too large`
 (413), `server error` (5xx), `timeout`, dan kode error jaringan.
+
+Kode error dari server ditampilkan dengan spasi, misalnya `already_spinning` menjadi
+`already spinning`, supaya judul tombol bisa membungkusnya per kata.
+
+Satu tombol hanya mengirim satu request pada satu waktu. Tekanan diabaikan selama request
+tombol itu masih berjalan, dan selama 500 ms setelah jawabannya datang (`lib/press-guard.js`).
+Ini mencegah double-tap atau pantulan tombol mengirim aksi dua kali, misalnya dua kali spin
+gacha. Tombol lain tidak ikut tertahan.
 
 Token/stream key yang salah format ditolak sebelum request dikirim.
 
@@ -169,10 +201,13 @@ node tools/check-manifest.js
 # Halaman widget diuji dua kali: mode legacy dan mode tombol per widget.
 node tools/check-property-inspectors.js
 
-# 131 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon, tombol per widget)
+# 149 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon, tombol per widget,
+#                penahan tekan ganda, retensi log)
 #          + integrasi (HTTP ke mock)
-#          + runtime (proses plugin nyata lewat fake host StreamDock, termasuk tiap tombol widget)
+#          + runtime (proses plugin nyata lewat fake host StreamDock, termasuk tiap tombol widget,
+#                     tekan ganda, dan pembersihan log saat start)
 #          + Property Inspector (scope bersama, migrasi setting legacy, mode tombol per widget)
+#          + pack/deploy (isi build vs manifest, deploy ke folder sementara)
 node --test test/*.test.js
 
 # semuanya
@@ -207,6 +242,8 @@ host, bukan software vendor.
 
 ## Yang belum diverifikasi
 
+- Penahan tekan ganda (0.2.1) di perangkat: dua tekan cepat pada Gacha spin harus menghasilkan
+  satu request saja di log plugin, tanpa `already spinning`.
 - Tombol per widget (0.2.0) di perangkat: 13 tombol muncul di kategori Trakteer dengan ikon
   40x40-nya, Property Inspector menyembunyikan pilihan widget, dan tombol **Widget control**
   yang sudah terpasang sebelumnya tetap jalan setelah update.
@@ -234,5 +271,10 @@ host, bukan software vendor.
   diterima, tetapi repo ini mencatat laporan SVG data URI tampil hitam di perangkat. Laporan
   itu belum punya sumber dan belum diuji, jadi PNG dipilih karena aman di kedua kemungkinan
   (lihat `docs/device-compatibility.md`).
+- Log plugin ditulis SDK ke `log/<tahun>.<bulan>.<tanggal>.log` di folder plugin. Saat
+  start, `lib/log-retention.js` menghapus file log berpola itu yang lebih tua dari 14 hari.
+  File lain di `log/` tidak disentuh.
+- Versi di `manifest.json`, `package.json`, dan `plugin/package.json` harus sama;
+  `tools/check-manifest.js` memeriksanya.
 - `lib/endpoints.js` dimuat dua cara: `require` oleh proses plugin dan `<script src>`
   oleh Property Inspector, supaya daftar action hanya punya satu sumber.

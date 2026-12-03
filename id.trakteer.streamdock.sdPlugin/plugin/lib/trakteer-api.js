@@ -293,15 +293,18 @@ function redactUrl(url) {
 
 /**
  * Turn a non-2xx response into a short phrase that fits on a button.
- * The specific strings come from the trakteer-ws error bodies.
+ * The specific strings come from the trakteer-ws error bodies. Their snake_case codes
+ * are shown with spaces (`already_spinning` → `already spinning`): a key title wraps on
+ * spaces, so an unbroken code would be cut mid-word.
  * @param {number} status
  * @param {unknown} body
  */
 function describeFailure(status, body) {
-    const reason = (body && typeof body === 'object' && (body.error || body.reason || body.message)) || '';
-    if (status === 404 && String(reason).includes('room_not_found')) return 'overlay offline';
+    const raw = (body && typeof body === 'object' && (body.error || body.reason || body.message)) || '';
+    const reason = String(raw).replace(/_+/g, ' ').trim();
+    if (status === 404 && String(raw).includes('room_not_found')) return 'overlay offline';
     if (status === 401) return 'bad stream key';
-    if (status === 400) return String(reason) || 'bad request';
+    if (status === 400) return reason || 'bad request';
     if (status === 413) return 'payload too large';
     if (status >= 500) return 'server error';
     return `HTTP ${status}${reason ? `: ${reason}` : ''}`;

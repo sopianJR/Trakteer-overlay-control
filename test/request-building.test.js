@@ -1,6 +1,6 @@
 /**
  * Unit tests for request building — pure functions, no network.
- * Run: node --test test/
+ * Run: npm test
  */
 
 'use strict';
@@ -437,9 +437,19 @@ test('polling: result visibility sends the string the overlay compares against',
 test('failure descriptions map server errors to short button text', () => {
     assert.equal(describeFailure(404, { error: 'room_not_found' }), 'overlay offline');
     assert.equal(describeFailure(401, { error: 'invalid_stream_key' }), 'bad stream key');
-    assert.equal(describeFailure(400, { error: 'missing_stream_key' }), 'missing_stream_key');
     assert.equal(describeFailure(413, {}), 'payload too large');
     assert.equal(describeFailure(500, {}), 'server error');
+});
+
+test('server error codes are shown with spaces so the key title can wrap them', () => {
+    assert.equal(describeFailure(400, { error: 'missing_stream_key' }), 'missing stream key');
+    assert.equal(describeFailure(400, { error: 'already_spinning' }), 'already spinning');
+    assert.equal(describeFailure(400, {}), 'bad request');
+    assert.equal(describeFailure(409, { reason: 'queue__locked_' }), 'HTTP 409: queue locked');
+    assert.equal(describeFailure(418, {}), 'HTTP 418');
+    // The wrapped text breaks on the new spaces instead of mid-word.
+    const { wrapTitle } = require('../id.trakteer.streamdock.sdPlugin/plugin/lib/feedback');
+    assert.equal(wrapTitle(describeFailure(400, { error: 'already_spinning' })), 'already\nspinning');
 });
 
 test('redactUrl hides credentials carried in the query string', () => {

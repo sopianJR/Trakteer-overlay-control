@@ -5,7 +5,7 @@
  * The PNGs themselves are made by tools/make-key-icons.js (needs the devDependencies) and
  * committed; these tests need neither, so a missing or stale file fails here, not on a key.
  *
- * Run: node --test test/
+ * Run: npm test
  */
 
 'use strict';
@@ -30,6 +30,10 @@ const {
 
 const NAMES = iconNames();
 const SHIPPED = new Set(NAMES);
+
+/** The per-widget buttons' 40x40 action-list icons, next to the key icons. */
+const ACTION_ICON_DIR = path.join(path.dirname(ICON_DIR), 'actions');
+const BUTTON_ICONS = new Set(registry.WIDGET_BUTTONS.map((b) => b.icon));
 
 /** Settings a hand-edited or corrupt profile could carry; none may become an icon. */
 const BAD_OVERRIDES = ['', undefined, null, 'Nope', '../key', 'play', 'Play ', 42, 'constructor', '__proto__'];
@@ -167,9 +171,6 @@ test('the Phosphor licence travels with the icons', () => {
 });
 
 // ── action-list icons (one per per-widget button) ────────────────────────────
-
-const ACTION_ICON_DIR = path.join(path.dirname(ICON_DIR), 'actions');
-const BUTTON_ICONS = new Set(registry.WIDGET_BUTTONS.map((b) => b.icon));
 
 test('every widget button icon ships as a 40x40 RGBA action-list PNG', () => {
     for (const name of BUTTON_ICONS) {
