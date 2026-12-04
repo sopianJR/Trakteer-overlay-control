@@ -54,7 +54,7 @@ function refreshDependentUi(settings) {
         actions = $endpoints.buttonActions(button.id);
     } else {
         const widgetId = document.getElementById('widget').value || settings.widget;
-        const widget = $endpoints.WIDGETS[widgetId];
+        const widget = $endpoints.findWidget(widgetId);
         if (!widget) return;
         actions = widget.actions;
     }
@@ -88,6 +88,7 @@ function refreshDependentUi(settings) {
 }
 
 const binding = bindFields(FIELDS, refreshDependentUi);
+const serverNote = bindServerWarning();
 
 document.getElementById('widget').addEventListener('change', () => {
     refreshDependentUi(typeof $settings !== 'undefined' && $settings ? $settings : {});
@@ -104,13 +105,14 @@ const $propEvent = {
         if (!button) {
             // Fill the widget select first so the action list is built for the right widget.
             const widgetEl = document.getElementById('widget');
-            if (s.widget && $endpoints.WIDGETS[s.widget]) widgetEl.value = s.widget;
+            if ($endpoints.findWidget(s.widget)) widgetEl.value = s.widget;
         }
         refreshDependentUi(s);
         // On a per-widget button the Widget row is hidden and never edited, so it is
         // never written to settings either; filling it with its default is harmless.
         binding.apply(s);
         refreshDependentUi(s);
+        serverNote.refresh();
     },
     sendToPropertyInspector() { }
 };

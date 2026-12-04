@@ -27,6 +27,7 @@ fillSelect('widgetType', $endpoints.TEST_ALERT_WIDGET_TYPES);
 fillIconSelect('icon', $endpoints.ICON_CHOICES);
 
 const binding = bindFields(FIELDS);
+const serverNote = bindServerWarning();
 
 /**
  * Migrate a button saved by the newtip version of this action.
@@ -55,6 +56,7 @@ const $propEvent = {
             streamKey: s.streamKey || s.tokenId || '',
             widgetType: s.widgetType || 'alert-box',
         });
+        serverNote.refresh();
     },
     sendToPropertyInspector() { }
 };

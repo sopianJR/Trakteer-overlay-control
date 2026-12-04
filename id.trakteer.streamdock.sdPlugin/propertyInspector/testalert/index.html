@@ -53,6 +53,7 @@
             <label for="baseUrl">Server</label>
             <input id="baseUrl" type="text" spellcheck="false" placeholder="https://ws.trakteer.id">
         </div>
+        <p class="hint warn hidden" id="server-warning"></p>
         <p class="hint">Sends <code>GET /api/overlay/alert-queue/test/&lt;media&gt;</code>,
             the same endpoint as the dashboard's test buttons. The overlay must be open
             in OBS, otherwise nothing is broadcast.</p>
@@ -62,6 +63,7 @@
     <script src="../utils/action.js"></script>
     <script src="../utils/pi-common.js"></script>
     <script src="../../plugin/lib/endpoints.js"></script>
+    <script src="../../plugin/lib/server-url.js"></script>
     <script src="index.js"></script>
 </body>
 

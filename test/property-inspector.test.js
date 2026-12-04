@@ -358,3 +358,60 @@ test('the Node plugin still requires the registry normally', () => {
     assert.ok(registry.widgetIds().includes('alert-queue'));
     assert.ok(Array.isArray(registry.TEST_ALERT_MEDIA));
 });
+
+// ── the note under Server ────────────────────────────────────────────────────
+
+/** Open a page with the given settings, as action.js's first didReceiveSettings does. */
+function openPage(page, uuid, settings) {
+    const pi = loadPropertyInspector(page);
+    pi.evaluate(`(() => {
+        $action = ${JSON.stringify(uuid)};
+        const payload = { settings: ${JSON.stringify(settings)} };
+        $websocket = { saveData() {} };
+        $settings = new Proxy(payload.settings, { get: (t, p) => t[p], set: (t, p, v) => { t[p] = v; return true; } });
+        if (!$back) $dom.main.style.display = 'block';
+        $propEvent.didReceiveSettings(payload);
+    })()`);
+    return pi;
+}
+
+const SERVER_PAGES = [
+    ['generic', 'id.trakteer.streamdock.generic', { action: 'play', tokenId: 'mockstreamkey01' }],
+    ['testalert', 'id.trakteer.streamdock.testalert', { media: 'tts', streamKey: 'mockstreamkey01' }],
+    ['widget', 'id.trakteer.streamdock.timer', { action: 'add', streamKey: 'mockstreamkey01' }],
+];
+
+for (const [page, uuid, settings] of SERVER_PAGES) {
+    test(`${page}: the Server note is hidden for the official server and names any other host`, () => {
+        const official = openPage(page, uuid, { ...settings, baseUrl: 'https://ws.trakteer.id' });
+        const quiet = official.document.getElementById('server-warning');
+        assert.ok(quiet, 'the page has a server-warning element');
+        assert.equal(quiet.classList.contains('hidden'), true);
+        assert.equal(quiet.textContent, '');
+        assert.ok(official.loaded.includes('plugin/lib/server-url.js'), official.loaded.join(', '));
+
+        const imported = openPage(page, uuid, { ...settings, baseUrl: 'https://keys.example.net' });
+        const note = imported.document.getElementById('server-warning');
+        assert.equal(note.classList.contains('hidden'), false, 'a profile pointing elsewhere is flagged on open');
+        assert.match(note.textContent, /keys\.example\.net/);
+
+        // Typing into the field updates the note without waiting for settings to round-trip.
+        const field = imported.document.getElementById('baseUrl');
+        field.value = 'http://ws.trakteer.id';
+        field.fire('input');
+        assert.match(note.textContent, /unencrypted/);
+        field.value = 'https://ws.trakteer.id';
+        field.fire('input');
+        assert.equal(note.classList.contains('hidden'), true);
+    });
+}
+
+test('widget: a stored widget named after an Object property leaves the page working', () => {
+    // Before the own-property lookups, didReceiveSettings threw here (openPage would throw).
+    const pi = openPage('widget', 'id.trakteer.streamdock.widget', { widget: 'constructor', action: 'play', streamKey: 'mockstreamkey01' });
+    assert.equal(pi.document.querySelector('.sdpi-wrapper').style.display, 'block');
+    // Treated like any unknown widget: no selection, the user picks one; the form stays usable.
+    assert.equal(pi.document.getElementById('widget').value, '');
+    assert.ok(pi.document.getElementById('action').children.length > 0);
+    assert.notEqual(pi.document.getElementById('streamKey').value, '');
+});

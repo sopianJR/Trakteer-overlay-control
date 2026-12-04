@@ -115,6 +115,20 @@ test('deploy keeps only the newest backups', (t) => {
     ]);
 });
 
+test('deploy refuses to write through a link in place of the installed folder', (t) => {
+    const tree = tempTree(t);
+    // Say, a junction to a development checkout: emptying it would empty the checkout.
+    tree.write('checkout/manifest.json', JSON.stringify({ Version: 'dev' }));
+    tree.write('checkout/notes.txt', 'work in progress');
+    const checkout = path.join(tree.root, 'checkout');
+    fs.symlinkSync(checkout, tree.installed, 'junction');
+
+    assert.throws(() => deploy(tree.options), /is a link/);
+    assert.equal(fs.readFileSync(path.join(checkout, 'notes.txt'), 'utf8'), 'work in progress', 'the linked folder is untouched');
+    assert.equal(readVersion(checkout), 'dev');
+    assert.equal(fs.existsSync(tree.options.backupRoot), false, 'no backup was started');
+});
+
 test('deploy refuses without a build or a plugins folder', (t) => {
     const tree = tempTree(t);
     assert.throws(() => deploy({ ...tree.options, buildDir: path.join(tree.root, 'nope') }), /npm run pack/);
