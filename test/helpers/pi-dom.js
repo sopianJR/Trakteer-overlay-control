@@ -232,6 +232,7 @@ function loadPropertyInspector(page, options = {}) {
         Image: class { },
         NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1 },
         JSON,
+        URL,
     };
     sandbox.window = sandbox;
     sandbox.self = sandbox;

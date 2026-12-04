@@ -7,6 +7,9 @@
  *      so Stream Dock never loads a second copy with the same UUID; the last 3 are kept
  *   3. empty the installed folder except log/, then copy the build into it
  *
+ * When the installed "folder" is a symlink or junction, nothing is touched: emptying it
+ * would empty whatever it points at.
+ *
  * Restart Stream Dock afterwards so it loads the new files. To roll back, copy the
  * backup folder back in the same way.
  *
@@ -113,6 +116,13 @@ function deploy({ pluginsDir, buildDir = BUILD_DIR, backupRoot = BACKUP_ROOT, ke
     if (!fs.existsSync(pluginsDir)) throw new Error(`plugins folder not found: ${pluginsDir}`);
 
     const target = path.join(pluginsDir, PLUGIN_NAME);
+    // A symlink or junction (say, to a development checkout) would be emptied through the
+    // link, and its "backup" would be just another link to the folder being emptied.
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (existing && existing.isSymbolicLink()) {
+        throw new Error(`${target} is a link (symlink or junction), not a folder; deploy will not write through it.`
+            + ` Remove the link, or copy build/${PLUGIN_NAME} by hand.`);
+    }
     const oldVersion = readVersion(target);
     let backup = null;
 
@@ -152,8 +162,11 @@ if (require.main === module) {
         console.log('\nRestart Stream Dock to load it.');
     } catch (err) {
         console.error(`deploy failed: ${err.message}`);
-        console.error('If Stream Dock is running, close it and run "npm run deploy" again.'
-            + ' The backup in build/backups/ is intact.');
+        // File-system errors (a locked file, a busy folder) are what a running Stream Dock causes.
+        if (err.code) {
+            console.error('If Stream Dock is running, close it and run "npm run deploy" again.'
+                + ' The backup in build/backups/ is intact.');
+        }
         process.exit(1);
     }
 }

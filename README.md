@@ -1,7 +1,7 @@
 # Trakteer Overlay Control — StreamDock plugin
 
 Kontrol widget overlay Trakteer dari tombol macropad StreamDock.
-Versi 0.2.1: satu tombol per widget, plus Overlay control dan Test alert. Tanpa knob,
+Versi 0.2.2: satu tombol per widget, plus Overlay control dan Test alert. Tanpa knob,
 tanpa multi-state.
 
 ```
@@ -11,6 +11,7 @@ id.trakteer.streamdock.sdPlugin/   paket plugin (ini yang dipasang)
     index.js                       event StreamDock -> request
     lib/endpoints.js               registry endpoint trakteer-ws + daftar tombol per widget
     lib/trakteer-api.js            bangun + kirim request
+    lib/server-url.js              server mana yang boleh menerima stream key (plugin + PI)
     lib/feedback.js                umpan balik tombol
     lib/icons.js                   baca PNG ikon tombol (static/icons) untuk setImage
     lib/press-guard.js             satu request per tombol: tekan beruntun diabaikan
@@ -27,7 +28,7 @@ tools/make-icons.js                ikon plugin/aksi dari logo (tools/assets) + k
 tools/make-key-icons.js            render ikon Phosphor jadi PNG tombol (npm run icons)
 tools/pack.js                      build siap pasang di build/ (npm run pack)
 tools/deploy-local.js              pasang build ke Stream Dock di komputer ini (npm run deploy)
-test/                              149 test (unit + integrasi + runtime + PI + ikon + pack/deploy)
+test/                              168 test (unit + integrasi + runtime + PI + ikon + pack/deploy + keamanan)
 docs/endpoint-map.md               peta endpoint kontrol trakteer-ws
 docs/device-compatibility.md       riset perangkat yang didukung
 ```
@@ -128,7 +129,25 @@ menuliskannya ke file lain dan tidak pernah memasukkannya ke log: field `token`,
 sebelum dicatat (`redactUrl` di `lib/trakteer-api.js`). Ada test runtime yang
 membaca file log nyata dan gagal kalau kredensial bocor ke sana.
 
+**Jangan bagikan profil StreamDock yang berisi stream key.** StreamDock menyimpan settings
+tombol sebagai teks biasa di file profilnya (`%APPDATA%\HotSpot\StreamDock\profiles\…`), jadi
+profil yang diekspor atau disalin ikut membawa stream key. Kosongkan kolom Stream key/Token ID
+dulu sebelum membagikan profil, atau ganti stream key di dashboard Trakteer kalau terlanjur.
+
 `Server` default `https://ws.trakteer.id`. Untuk dev pakai `http://ws.trakteer.lab`.
+Aturannya (`lib/server-url.js`):
+
+- `https://` diterima untuk host mana pun.
+- `http://` hanya untuk server di komputer ini atau jaringan lokal (`localhost`, `127.x`,
+  `10.x`, `172.16–31.x`, `192.168.x`, `[::1]`) dan nama dev (`*.lab`, `*.test`, `*.local`,
+  `*.localhost`). Ke host lain tombol menolak dengan `use https`, karena stream key akan
+  lewat internet tanpa enkripsi.
+- Alamat yang berisi nama pengguna atau sandi (`https://ws.trakteer.id@host-lain`) ditolak
+  dengan `invalid base URL`: kelihatannya server resmi, padahal tujuannya `host-lain`.
+- Server selain `https://ws.trakteer.id` tetap boleh, tapi Property Inspector menampilkan
+  peringatan berisi host tujuannya. Profil dari orang lain bisa membawa `Server` miliknya;
+  stream key yang Anda ketik di tombol itu akan terkirim ke sana. Periksa `Server` sebelum
+  mengisi stream key.
 
 ## Umpan balik di tombol
 
@@ -139,7 +158,13 @@ Setiap tekan tombol menghasilkan verdict:
 
 Sebab yang dipetakan: `overlay offline` (404 `room_not_found`, overlay OBS tidak
 aktif), `bad stream key` (401), isi error server untuk 400, `payload too large`
-(413), `server error` (5xx), `timeout`, dan kode error jaringan.
+(413), `server error` (5xx), `timeout`, dan kode error jaringan. Sebelum request dikirim:
+`use https` dan `invalid base URL` (lihat aturan `Server` di atas).
+
+`timeout` (default 8 detik) membatasi seluruh request, dari koneksi sampai byte terakhir,
+jadi server yang mengirim jawaban sedikit demi sedikit tidak bisa menahan tombol lebih lama.
+Dari isi jawaban hanya 64 KB pertama yang dibaca; isi jawaban hanya dipakai untuk alasan
+error, dan verdict tetap diambil dari status HTTP.
 
 Kode error dari server ditampilkan dengan spasi, misalnya `already_spinning` menjadi
 `already spinning`, supaya judul tombol bisa membungkusnya per kata.
@@ -201,8 +226,9 @@ node tools/check-manifest.js
 # Halaman widget diuji dua kali: mode legacy dan mode tombol per widget.
 node tools/check-property-inspectors.js
 
-# 149 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon, tombol per widget,
-#                penahan tekan ganda, retensi log)
+# 168 test: unit (bangun request, wrap judul, redaksi log, pilihan ikon, tombol per widget,
+#                penahan tekan ganda, retensi log, aturan Server, batas waktu+ukuran request,
+#                lookup registry yang aman dari key prototype)
 #          + integrasi (HTTP ke mock)
 #          + runtime (proses plugin nyata lewat fake host StreamDock, termasuk tiap tombol widget,
 #                     tekan ganda, dan pembersihan log saat start)
@@ -240,10 +266,16 @@ Versi 0.1.0 sudah dicoba di aplikasi Stream Dock dengan perangkat StreamDock fis
 (Desember 2026) dan berjalan sesuai harapan. Test otomatis di repo ini tetap memakai fake
 host, bukan software vendor.
 
+Penahan tekan ganda (0.2.1) juga sudah dicoba di perangkat (3 Desember 2026): tekan kedua
+480 ms setelah Gacha spin diabaikan tanpa request. Tekan setelah jeda 500 ms tetap dikirim,
+dan selama gacha masih berputar server menjawab `already spinning`; jeda sengaja dibiarkan
+500 ms.
+
 ## Yang belum diverifikasi
 
-- Penahan tekan ganda (0.2.1) di perangkat: dua tekan cepat pada Gacha spin harus menghasilkan
-  satu request saja di log plugin, tanpa `already spinning`.
+- Peringatan `Server` (0.2.2) di Property Inspector perangkat: isi `Server` dengan host lain
+  harus memunculkan teks peringatan di bawah kolomnya, dan `http://` ke host publik harus
+  membuat tombol menampilkan `use https`.
 - Tombol per widget (0.2.0) di perangkat: 13 tombol muncul di kategori Trakteer dengan ikon
   40x40-nya, Property Inspector menyembunyikan pilihan widget, dan tombol **Widget control**
   yang sudah terpasang sebelumnya tetap jalan setelah update.
@@ -277,4 +309,11 @@ host, bukan software vendor.
 - Versi di `manifest.json`, `package.json`, dan `plugin/package.json` harus sama;
   `tools/check-manifest.js` memeriksanya.
 - `lib/endpoints.js` dimuat dua cara: `require` oleh proses plugin dan `<script src>`
-  oleh Property Inspector, supaya daftar action hanya punya satu sumber.
+  oleh Property Inspector, supaya daftar action hanya punya satu sumber. `lib/server-url.js`
+  dimuat dengan cara yang sama, supaya tombol dan peringatan di Property Inspector memakai
+  aturan `Server` yang sama.
+- Lookup ke tabel registry memakai own-property, jadi setting seperti `constructor` atau
+  `__proto__` (dari profil yang diedit tangan atau diimpor) dianggap tidak dikenal, bukan
+  membaca `Object.prototype`.
+- `npm run deploy` menolak jalan kalau folder plugin yang terpasang ternyata symlink atau
+  junction, karena mengosongkannya berarti mengosongkan folder yang ditunjuknya.

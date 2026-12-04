@@ -84,3 +84,26 @@ function toggleRow(id, visible) {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('hidden', !visible);
 }
+
+/**
+ * Keep the note under the Server field current (plugin/lib/server-url.js decides the text):
+ * hidden for the official server, a warning for any other, and a refusal for plain http to
+ * a public host. A profile imported from someone else can point Server anywhere, and the
+ * stream key typed into it goes there.
+ * @param {string} [inputId]
+ * @param {string} [warningId]
+ * @returns {{ refresh: () => void }} call refresh after filling the field from settings
+ */
+function bindServerWarning(inputId = 'baseUrl', warningId = 'server-warning') {
+    const input = document.getElementById(inputId);
+    const warning = document.getElementById(warningId);
+    if (!input || !warning) return { refresh() { } };
+    const refresh = () => {
+        const text = window.TRAKTEER_SERVER.serverWarning(input.value) || '';
+        warning.textContent = text;
+        warning.classList.toggle('hidden', !text);
+    };
+    input.addEventListener('input', refresh);
+    input.addEventListener('change', refresh);
+    return { refresh };
+}

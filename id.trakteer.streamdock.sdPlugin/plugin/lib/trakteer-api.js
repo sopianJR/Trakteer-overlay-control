@@ -16,9 +16,17 @@ const https = require('node:https');
 const { URL } = require('node:url');
 
 const { findAction, resolveTestAlertMedia } = require('./endpoints');
+const { DEFAULT_BASE_URL, normalizeBaseUrl, checkBaseUrl } = require('./server-url');
 
-const DEFAULT_BASE_URL = 'https://ws.trakteer.id';
 const DEFAULT_TIMEOUT_MS = 8000;
+/** Upper bound for a key's `timeoutMs` setting; also keeps setTimeout below its 2^31 ms overflow. */
+const MAX_TIMEOUT_MS = 60000;
+/**
+ * The most of a response body that is read. The body only ever supplies an error reason,
+ * and real trakteer-ws replies are a few hundred bytes; past this the rest is dropped and
+ * the verdict comes from the status code alone.
+ */
+const MAX_RESPONSE_BYTES = 64 * 1024;
 
 /** Token format accepted by trakteer-ws (src/auth.js: TOKEN_PATTERN, 8..128). */
 const TOKEN_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -37,13 +45,6 @@ function validateTokenFormat(token) {
     if (token.length > TOKEN_MAX) return { valid: false, reason: `token too long (max ${TOKEN_MAX})` };
     if (!TOKEN_PATTERN.test(token)) return { valid: false, reason: 'token has invalid characters' };
     return { valid: true };
-}
-
-/** Strip a trailing slash so base + path never produces a double slash. */
-function normalizeBaseUrl(baseUrl) {
-    const raw = (baseUrl || '').trim() || DEFAULT_BASE_URL;
-    const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    return withScheme.replace(/\/+$/, '');
 }
 
 /** Drop null/undefined/'' entries so we never send empty query params. */
@@ -75,12 +76,14 @@ function buildBroadcastRequest({ baseUrl, action, tokenId, extraBody }) {
     }
     const token = validateTokenFormat(tokenId);
     if (!token.valid) return { ok: false, error: token.reason };
+    const server = checkBaseUrl(baseUrl);
+    if (!server.ok) return { ok: false, error: server.error };
 
     return {
         ok: true,
         request: {
             method: 'POST',
-            url: `${normalizeBaseUrl(baseUrl)}/api/controls/${encodeURIComponent(action)}`,
+            url: `${server.url}/api/controls/${encodeURIComponent(action)}`,
             headers: { 'Content-Type': 'application/json' },
             body: { token_id: tokenId, ...(extraBody || {}) },
         },
@@ -112,6 +115,9 @@ function buildWidgetRequest({ baseUrl, widget, action, streamKey, values }) {
         }
     }
 
+    const server = checkBaseUrl(baseUrl);
+    if (!server.ok) return { ok: false, error: server.error };
+
     // The action goes either into the path or into a field, never both. It is the
     // descriptor's `action` when set, else its id: a server action that needs several
     // buttons (milestone hide/show are both `hide`, told apart by `item`) keeps unique
@@ -129,7 +135,7 @@ function buildWidgetRequest({ baseUrl, widget, action, streamKey, values }) {
         fields[descriptor.actionField] = actionValue;
     }
 
-    const base = normalizeBaseUrl(baseUrl);
+    const base = server.url;
 
     if (descriptor.send === 'query') {
         const qs = new URLSearchParams(compact(fields)).toString();
@@ -199,22 +205,38 @@ function buildTestAlertRequest({ baseUrl, media, streamKey, quantity, widgetType
  * Never throws: every failure comes back as { ok: false, ... } so a button press
  * can always be given a verdict.
  *
+ * `timeoutMs` bounds the whole exchange, connect to last byte: a server that keeps
+ * dribbling bytes cannot hold the key busy past it. At most `maxResponseBytes` of the
+ * body are read; past that the verdict comes from the status code alone.
+ *
  * @param {object} request from buildBroadcastRequest / buildWidgetRequest
  * @param {object} [options]
- * @param {number} [options.timeoutMs]
+ * @param {number} [options.timeoutMs] capped at MAX_TIMEOUT_MS
+ * @param {number} [options.maxResponseBytes]
  * @returns {Promise<{ ok: boolean, status: number|null, body: unknown, error?: string }>}
  */
 function sendRequest(request, options = {}) {
-    const timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
+    const timeoutMs = Math.min(Math.max(Number(options.timeoutMs) || DEFAULT_TIMEOUT_MS, 1), MAX_TIMEOUT_MS);
+    const maxBytes = options.maxResponseBytes || MAX_RESPONSE_BYTES;
 
     return new Promise((resolve) => {
-        let url;
-        try {
-            url = new URL(request.url);
-        } catch {
-            resolve({ ok: false, status: null, body: null, error: 'invalid base URL' });
+        let settled = false;
+        let deadline = null;
+        const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(deadline);
+            resolve(result);
+        };
+
+        // The builders already checked the server; checked again here so no caller can
+        // send a credential over plain http to a public host.
+        const server = checkBaseUrl(request.url);
+        if (!server.ok) {
+            finish({ ok: false, status: null, body: null, error: server.error });
             return;
         }
+        const url = new URL(request.url);
 
         const transport = url.protocol === 'http:' ? http : https;
         const payload = request.body === null || request.body === undefined
@@ -235,32 +257,53 @@ function sendRequest(request, options = {}) {
             },
             (res) => {
                 const chunks = [];
-                res.on('data', (c) => chunks.push(c));
-                res.on('end', () => {
+                let size = 0;
+                let truncated = false;
+
+                const done = () => {
                     const text = Buffer.concat(chunks).toString('utf8');
                     let body = text;
-                    try {
-                        body = JSON.parse(text);
-                    } catch {
-                        // keep the raw text; some error paths answer plain text
+                    if (!truncated) {
+                        try {
+                            body = JSON.parse(text);
+                        } catch {
+                            // keep the raw text; some error paths answer plain text
+                        }
                     }
                     const status = res.statusCode || 0;
-                    resolve({
-                        ok: status >= 200 && status < 300,
-                        status,
-                        body,
-                        error: status >= 200 && status < 300 ? undefined : describeFailure(status, body),
-                    });
+                    const ok = status >= 200 && status < 300;
+                    finish({ ok, status, body, error: ok ? undefined : describeFailure(status, body) });
+                };
+
+                res.on('data', (chunk) => {
+                    if (truncated) return;
+                    const room = maxBytes - size;
+                    size += chunk.length;
+                    if (chunk.length <= room) {
+                        chunks.push(chunk);
+                        return;
+                    }
+                    // Too much: keep what fits, answer now and stop reading.
+                    chunks.push(chunk.subarray(0, room));
+                    truncated = true;
+                    done();
+                    req.destroy();
+                });
+                res.on('end', done);
+                // A connection cut mid-body; also fires after the destroy above, when finish ignores it.
+                res.on('error', (err) => {
+                    finish({ ok: false, status: null, body: null, error: err.code || err.message });
                 });
             },
         );
 
-        req.setTimeout(timeoutMs, () => {
+        deadline = setTimeout(() => {
+            finish({ ok: false, status: null, body: null, error: 'timeout' });
             req.destroy();
-            resolve({ ok: false, status: null, body: null, error: 'timeout' });
-        });
+        }, timeoutMs);
+        // Errors after a verdict (the reset from destroying a request) are ignored by finish.
         req.on('error', (err) => {
-            resolve({ ok: false, status: null, body: null, error: err.code || err.message });
+            finish({ ok: false, status: null, body: null, error: err.code || err.message });
         });
 
         if (payload) req.write(payload);
@@ -313,8 +356,11 @@ function describeFailure(status, body) {
 module.exports = {
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT_MS,
+    MAX_TIMEOUT_MS,
+    MAX_RESPONSE_BYTES,
     validateTokenFormat,
     normalizeBaseUrl,
+    checkBaseUrl,
     buildBroadcastRequest,
     buildWidgetRequest,
     buildTestAlertRequest,

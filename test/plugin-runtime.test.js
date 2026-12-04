@@ -639,3 +639,32 @@ test('old SDK logs are pruned when the plugin starts; recent and foreign files s
     assert.equal(fs.existsSync(path.join(LOG_DIR, '1999.12.31.log')), true, 'recent log kept');
     assert.equal(fs.existsSync(path.join(LOG_DIR, 'keep-me.txt')), true, 'foreign file kept');
 });
+
+// ── settings a shared or hand-edited profile could carry ─────────────────────
+
+test('a key set to plain http on a public host answers "use https" without a request', async (t) => {
+    const host = await startHost();
+    t.after(() => host.stop());
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    const settings = { baseUrl: 'http://ws.trakteer.id', action: 'add', streamKey: KNOWN_KEY, amount: 60, label: '' };
+    host.send(willAppear(buttonUuid('timer'), 'ctx-http', settings));
+    await host.waitFor((f) => f.event === 'setTitle' && f.context === 'ctx-http');
+    host.send(keyUp(buttonUuid('timer'), 'ctx-http', settings));
+
+    await host.waitFor((f) => f.event === 'showAlert' && f.context === 'ctx-http');
+    await host.waitFor((f) => f.event === 'setTitle' && f.context === 'ctx-http' && f.payload.title === 'use https');
+});
+
+test('a widget setting named after an Object property shows an error instead of crashing the key', async (t) => {
+    const host = await startHost();
+    t.after(() => host.stop());
+    await host.waitFor((f) => f.event === 'registerPlugin');
+
+    const settings = { widget: 'constructor', action: 'play', streamKey: KNOWN_KEY, label: '' };
+    host.send(willAppear(WIDGET, 'ctx-proto', settings));
+    // Before the own-property lookups this threw inside willAppear and the key got no title.
+    await host.waitFor((f) => f.event === 'setTitle' && f.context === 'ctx-proto' && f.payload.title === 'play');
+    host.send(keyUp(WIDGET, 'ctx-proto', settings));
+    await host.waitFor((f) => f.event === 'showAlert' && f.context === 'ctx-proto');
+});

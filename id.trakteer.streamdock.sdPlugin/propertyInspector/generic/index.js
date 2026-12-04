@@ -19,10 +19,12 @@ fillSelect('action', window.TRAKTEER_ENDPOINTS.BROADCAST_ACTIONS);
 fillIconSelect('icon', window.TRAKTEER_ENDPOINTS.ICON_CHOICES);
 
 const binding = bindFields(FIELDS);
+const serverNote = bindServerWarning();
 
 const $propEvent = {
     didReceiveSettings({ settings }) {
         binding.apply(settings || {});
+        serverNote.refresh();
     },
     sendToPropertyInspector() { }
 };

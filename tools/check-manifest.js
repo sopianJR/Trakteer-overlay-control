@@ -159,6 +159,7 @@ group('plugin sources parse', () => {
         'plugin/lib/icons.js',
         'plugin/lib/press-guard.js',
         'plugin/lib/log-retention.js',
+        'plugin/lib/server-url.js',
     ];
     for (const file of sources) {
         const full = path.join(PLUGIN_DIR, file);

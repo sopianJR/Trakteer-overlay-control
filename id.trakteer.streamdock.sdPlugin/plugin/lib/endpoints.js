@@ -33,6 +33,15 @@
 //
 // Body indentation is left as-is to keep this a scoping change and nothing else.
 (function () {
+/**
+ * Own-property lookup in one of the tables below. Settings are user-editable (and a
+ * profile can come from someone else), so a value such as "constructor" or "__proto__"
+ * must find nothing rather than something on Object.prototype.
+ */
+function own(table, key) {
+    return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
 /** Actions documented for the generic broadcast endpoint (docs/stream-deck.md). */
 const BROADCAST_ACTIONS = [
     { id: 'play', label: 'Play' },
@@ -91,7 +100,7 @@ const LEGACY_TEST_ALERT_MEDIA = {
 function resolveTestAlertMedia(media) {
     const raw = media === null || media === undefined ? '' : String(media);
     if (TEST_ALERT_MEDIA.some((m) => m.id === raw)) return raw;
-    return LEGACY_TEST_ALERT_MEDIA[raw] || 'notification';
+    return own(LEGACY_TEST_ALERT_MEDIA, raw) || 'notification';
 }
 
 /** Queues the test route can aim at (server: resolveQueueWidgetType). */
@@ -339,13 +348,21 @@ function widgetIds() {
 }
 
 /**
+ * @param {string} widgetId
+ * @returns {object|null} the WIDGETS entry, or null when unknown
+ */
+function findWidget(widgetId) {
+    return own(WIDGETS, widgetId) || null;
+}
+
+/**
  * Look an action up.
  * @param {string} widgetId
  * @param {string} actionId
  * @returns {object|null} the action descriptor, or null when unknown
  */
 function findAction(widgetId, actionId) {
-    const widget = WIDGETS[widgetId];
+    const widget = findWidget(widgetId);
     if (!widget) return null;
     return widget.actions.find((a) => a.id === actionId) || null;
 }
@@ -502,9 +519,8 @@ function validIcon(name) {
     return typeof name === 'string' && ICON_SET.has(name) ? name : null;
 }
 
-/** Own-property lookup: a setting such as "constructor" must not hit Object.prototype. */
 function actionIcon(actionId) {
-    return Object.prototype.hasOwnProperty.call(ACTION_ICONS, actionId) ? ACTION_ICONS[actionId] : null;
+    return own(ACTION_ICONS, actionId) || null;
 }
 
 /**
@@ -514,7 +530,7 @@ function actionIcon(actionId) {
  * @returns {string|null} a Phosphor icon name, or null when the widget is unknown
  */
 function resolveWidgetIcon(widgetId, actionId, override) {
-    const widget = WIDGETS[widgetId];
+    const widget = findWidget(widgetId);
     const action = findAction(widgetId, actionId);
     return validIcon(override)
         || (action && action.icon)
@@ -560,6 +576,7 @@ const registry = {
     resolveTestAlertMedia,
     WIDGETS,
     widgetIds,
+    findWidget,
     findAction,
     WIDGET_BUTTONS,
     findButton,
